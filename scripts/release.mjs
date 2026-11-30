@@ -9,11 +9,14 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),app=p
 const config=JSON.parse(await fs.readFile(path.join(root,'release.json'),'utf8'));
 if(config.mobileUpdatesPaused !== false)throw new Error('Mobile releases are paused.');
 const args=process.argv.slice(2),keyIndex=args.indexOf('--key'),keyFile=keyIndex>=0?args[keyIndex+1]:process.env.NASR_OTA_PRIVATE_KEY;
+const versionIndex=args.indexOf('--version');
+const version=versionIndex<0?config.version:args[versionIndex+1];
+if(versionIndex>=0 && (!version || version!==config.webVersion))throw new Error('The shared release version must match webVersion.');
 if(!keyFile)throw new Error('Provide --key with your existing ota-private.pem. Signing keys are not regenerated during releases.');
 const privateKey=crypto.createPrivateKey(await fs.readFile(path.resolve(keyFile))),publicKey=crypto.createPublicKey(privateKey).export({type:'spki',format:'der'});
 const pinned=crypto.createPublicKey(await fs.readFile(path.join(root,'release/public.pem'))).export({type:'spki',format:'der'});
 if(!publicKey.equals(pinned))throw new Error('This private key does not match the public key embedded in the app.');
-const r=await prepare();
+const r=await prepare(version);
 const {build}=await import('../mobile-app/node_modules/vite/dist/node/index.js');await build({root:app,configFile:path.join(app,'vite.config.js')});
 const files=await tree(path.join(app,'dist')),bundle=zip(files),digests=Object.fromEntries(files.map(f=>[f.name,hash(f.data)]));
 const payload=JSON.stringify({schema:1,protocol:r.protocol,appId:r.appId,version:r.version,sequence:r.sequence,shellAbi:r.shellAbi,size:bundle.length,sha256:hash(bundle),files:digests});
@@ -27,6 +30,7 @@ const releaseDir=path.join(root,'nasr-academy/mobile-release');await fs.mkdir(re
 await fs.writeFile(path.join(releaseDir,'bundle.zip'),bundle);await fs.writeFile(path.join(releaseDir,'manifest.json'),JSON.stringify({payload,signature}));await fs.copyFile(path.join(root,'release/public.pem'),path.join(releaseDir,'public.pem'));
 await fs.writeFile(ledgerFile,JSON.stringify({version:r.version,sequence:r.sequence,sourceHash,interfaceHash:hash(bundle)},null,2)+'\n');
 const output=path.join(root,'dist-release');await fs.mkdir(output,{recursive:true});
+if(r.version!==config.version)await fs.writeFile(path.join(root,'release.json'),JSON.stringify({...config,version:r.version},null,2)+'\n');
 const plugin=await packageWeb();
 const excluded=new Set(['node_modules','dist','dist-release','build','.gradle','.idea','.git','keys','private','Nasr-Release-Keys']);
 const imported=new Set(['Nasr-Academy-Mobile-Source-1.6.0.zip','nasr-academy-plugin-1.6.1.zip']);

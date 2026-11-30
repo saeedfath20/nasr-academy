@@ -87,7 +87,7 @@ final class SMS {
     }
     private static function config($r){
         global $wpdb;
-        return array('settings'=>self::settings(),'variables'=>self::variables(),'purposes'=>self::purposes(),'events'=>self::event_names(),'last_tick'=>get_option('nasr_sms_last_tick',''),'last_error'=>get_option('nasr_sms_last_error',''),'event_errors'=>$wpdb->get_results('SELECT event_name,error_message,created_at FROM '.Support::table('sms_events')." WHERE state='failed' ORDER BY id DESC LIMIT 10",ARRAY_A),'next_tick'=>wp_next_scheduled(self::HOOK),'cron_disabled'=>defined('DISABLE_WP_CRON')&&DISABLE_WP_CRON,'queue'=>self::queue_status());
+        return array('settings'=>self::settings(),'variables'=>self::variables(),'fee_variables'=>self::fee_variables(),'purposes'=>self::purposes(),'events'=>self::event_names(),'last_tick'=>get_option('nasr_sms_last_tick',''),'last_error'=>get_option('nasr_sms_last_error',''),'event_errors'=>$wpdb->get_results('SELECT event_name,error_message,created_at FROM '.Support::table('sms_events')." WHERE state='failed' ORDER BY id DESC LIMIT 10",ARRAY_A),'next_tick'=>wp_next_scheduled(self::HOOK),'cron_disabled'=>defined('DISABLE_WP_CRON')&&DISABLE_WP_CRON,'queue'=>self::queue_status());
     }
     private static function save_config($r){
         $b=self::body($r);$s=self::settings(true);

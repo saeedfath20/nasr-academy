@@ -4,8 +4,9 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 const app=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),root=path.dirname(app);
 export const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
-export async function prepare(){
+export async function prepare(version){
  const release=JSON.parse(await fs.readFile(path.join(root,'release.json'),'utf8'));
+ if(version!==undefined)release.version=version;
  if(!/^\d+\.\d+\.\d+$/.test(release.version))throw new Error('Use a numeric major.minor.patch release version.');
  const parts=release.version.split('.').map(Number);if(parts.some(x=>x>999))throw new Error('Version component exceeds limit');
  release.sequence=parts[0]*1000000+parts[1]*1000+parts[2];
