@@ -1,7 +1,7 @@
 /* Appearance, isolated printing and manager-only SMS center. */
 window.NasrFeatures = function (A) {
   'use strict';
-  const {root,S,C,h,num,date,dateInput,today,field,select,check,button,link,sectionHead,empty,pager,api,toast,modal,closeModal,formData,render,reportTable,reportSummary,reportMetadata,comprehensiveClassReport,teacherPayReport,studentGradesReport,englishName,fullName,isManager,academicReports,financialReports} = A;
+  const {root,S,C,h,num,money,date,dateInput,today,field,select,check,button,link,sectionHead,empty,pager,api,toast,modal,closeModal,formData,render,reportTable,reportSummary,reportMetadata,comprehensiveClassReport,teacherPayReport,studentGradesReport,englishName,fullName,isManager,academicReports,financialReports} = A;
   const pref=()=>S.boot.settings.preferences;
   const reportNames=()=>Object.fromEntries([...academicReports,...financialReports,['class_roster','فهرست داخل کلاس']]);
   const labelMap={font_size:'اندازهٔ متن اصلی',small_font_size:'اندازهٔ متن راهنما',heading_size:'اندازهٔ عنوان‌ها',menu_font_size:'اندازهٔ منو',table_font_size:'اندازهٔ متن جدول',line_height:'فاصلهٔ خط‌ها',color_primary:'رنگ اصلی و دکمه‌ها',color_sidebar:'رنگ پس‌زمینهٔ منو',color_background:'رنگ زمینهٔ صفحه',color_text:'رنگ متن',color_accent:'رنگ تأکید',color_border:'رنگ خطوط'};
@@ -78,8 +78,12 @@ window.NasrFeatures = function (A) {
   const sms={config:null,templates:[],options:null,selected:new Set(),campaignId:0,status:'',selection:'all'};
   const smsStatus={queued:'در انتظار ارسال',sending:'در حال ارسال',sent:'پذیرفته‌شده توسط سامانه',failed:'ناموفق',unknown:'نتیجه نامشخص',skipped:'ارسال نشد',cancelled:'لغوشده'};
   const campaignStatus={draft:'پیش‌نمایش؛ تأیید نشده',queued:'صف فعال',paused:'متوقف',cancelled:'لغوشده'};
+  const phoneOptions=[['primary','شمارهٔ اول'],['secondary','شمارهٔ دوم'],['both','هر دو شماره']];
+  const studentPhoneSelect=value=>select('شمارهٔ همراه زبان‌آموز','student_phones',value || 'primary',phoneOptions);
+  const phoneLabel=slot=>phoneOptions.find(([id])=>id===slot)?.[1] || '';
+  const recipientPhone=m=>`<small class="nasr-block">${h(phoneLabel(m.student_phone))} <bdi dir="ltr">${h(m.recipient)}</bdi></small>`;
   const uuid=()=>crypto.randomUUID?.() || 'nasr_'+Date.now()+'_'+Math.random().toString(36).slice(2);
-  const tabs=active=>`<nav class="nasr-subtabs" aria-label="بخش‌های پیامک" data-lenis-prevent tabindex="0">${[['new','ارسال جدید'],['templates','قالب‌ها و ارسال خودکار'],['campaigns','صف و گزارش ارسال'],['optouts','فهرست عدم ارسال'],['config','اتصال و تنظیمات']].map(([path,label])=>`<a href="#sms/${path}" class="${path===active?'active':''}">${label}</a>`).join('')}</nav>`;
+  const tabs=active=>`<nav class="nasr-subtabs" aria-label="بخش‌های پیامک" data-lenis-prevent tabindex="0">${[['new','ارسال جدید'],['term','ارسال ترمی'],['templates','قالب‌ها و ارسال خودکار'],['campaigns','صف و گزارش ارسال'],['optouts','فهرست عدم ارسال'],['config','اتصال و تنظیمات']].map(([path,label])=>`<a href="#sms/${path}" class="${path===active?'active':''}">${label}</a>`).join('')}</nav>`;
   async function loadSMS(){[sms.config,sms.templates,sms.options]=await Promise.all([api('sms/config'),api('sms/templates'),api('report-options')]);}
   function queueHealth(config){const q=config.queue;if(!q)return '';return `<div class="nasr-alert" role="status"><strong>وضعیت صف: ${h(q.message)}</strong><p>ساعت تهران: <bdi>${h(q.tehran_time)}</bdi> · ساعت مجاز: <bdi>${h(q.window)}</bdi> · ظرفیت باقی‌ماندهٔ امروز: ${num(q.remaining_today)}</p><p>در انتظار: ${num(q.waiting)} · آمادهٔ پردازش: ${num(q.due)} · آخرین پردازش: ${q.last_tick?date(q.last_tick,true):'هنوز اجرا نشده'}</p>${q.cron_warning?`<p>${h(q.cron_warning)}</p>`:''}${config.last_error?`<p class="error">${h(config.last_error)}</p>`:''}</div>`;}
   async function monitorSMS(){
@@ -98,6 +102,7 @@ window.NasrFeatures = function (A) {
   async function smsPage(tab='new',id=''){
     await loadSMS();const sub=tab || 'new';let body='';
     if(sub==='config')body=configPage();
+    else if(sub==='term')body=termPage();
     else if(sub==='templates')body=templatesPage();
     else if(sub==='optouts')body=await optoutPage();
     else if(sub==='campaign')body=await campaignPage(id);
@@ -110,14 +115,45 @@ window.NasrFeatures = function (A) {
     <div class="nasr-settings-group"><h3>بررسی اتصال و صف</h3><div class="nasr-actions">${button('استعلام اعتبار','sms-credit','','soft')}${button('ارسال یک پیامک آزمایشی','sms-test','','soft')}${button('پردازش صف اکنون','sms-process','','soft')}</div><div id="nasr-sms-credit" role="status"></div><p>آخرین پردازش: ${sms.config.last_tick?date(sms.config.last_tick,true):'هنوز اجرا نشده'}</p>${sms.config.last_error?`<p class="nasr-alert error">${h(sms.config.last_error)}</p>`:''}${(sms.config.event_errors||[]).map(e=>`<p class="nasr-alert error">${h(sms.config.events[e.event_name])} · ${date(e.created_at,true)}: ${h(e.error_message)}</p>`).join('')}${sms.config.cron_disabled?'<p class="nasr-alert">زمان‌بند داخلی غیرفعال است.</p>':''}<p><a href="https://www.melipayamak.com/api/sendsimplesms2/" target="_blank" rel="noopener noreferrer">راهنمای رسمی اتصال و خطاهای ملی‌پیامک</a></p></div></section>`;
   }
   function templatesPage(){return `<section class="nasr-panel">${sectionHead('قالب‌های پیامک','',button('قالب جدید','sms-template','','primary','plus'))}<div class="nasr-table-wrap"><table><thead><tr><th>نام و کاربرد</th><th>رویداد</th><th>گیرنده</th><th>روش</th><th>وضعیت</th><th></th></tr></thead><tbody>${sms.templates.map(t=>`<tr><td><strong>${h(t.name)}</strong><small class="nasr-block">${h(sms.config.purposes[t.purpose])}</small></td><td>${h(sms.config.events[t.event])}</td><td>${h({student:'زبان‌آموز',family:'خانواده',both:'هر دو'}[t.audience])}</td><td>${t.mode==='pattern'?`پترن ${h(t.body_id)}`:'متنی'}</td><td>${+t.active?'فعال':'غیرفعال'}</td><td>${button('ویرایش','sms-template',t.id,'text','edit')}${button('تکثیر','sms-clone',t.id,'text')}</td></tr>`).join('')}</tbody></table></div></section>`;}
-  function templateModal(id,clone=false){const old=sms.templates.find(x=>+x.id===+id);const t=old?{...old,...(clone?{id:0,name:old.name+' (کپی)',event:'manual'}:{})}:{name:'',purpose:'general',event:'manual',mode:'text',content:'',params:'',body_id:'',audience:'student',active:1,branch_id:'',term_id:'',class_id:'',hours_before:2,debt_after_days:7,repeat_days:7};
-    const body=`<div class="nasr-form-grid">${field('نام قالب','name',t.name,{required:true,maxlength:150})}${select('کاربرد پیامک','purpose',t.purpose,Object.entries(sms.config.purposes))}${select('زمان / رویداد ارسال','event',t.event,Object.entries(sms.config.events))}${select('گیرنده','audience',t.audience,[['student','خود زبان‌آموز'],['family','خانواده‌های مرتبط'],['both','زبان‌آموز و خانواده‌ها']])}${select('روش ارسال','mode',t.mode,[['text','پیام متنی از خط شما'],['pattern','پترن خدماتی تأییدشده']])}${check('قالب فعال باشد','active',+t.active)}${scopeFields(t)}${field('متن پیام / متن مرجع پترن','content',t.content,{area:true,wide:true,help:'در حالت پترن، متن واقعی از قالب تأییدشدهٔ ملی‌پیامک می‌آید؛ متن مرجع را دقیقاً مطابق آن بنویسید.'})}<div class="wide nasr-sms-vars">${Object.entries(sms.config.variables).map(([k,label])=>`<button type="button" class="nasr-button text" data-action="sms-variable" data-id="${h(k)}" title="${h(label)}"><bdi>{${h(k)}}</bdi> · ${h(label)}</button>`).join('')}</div><div class="wide nasr-form-grid" data-sms-pattern ${t.mode!=='pattern'?'hidden':''}>${field('کد پترن (bodyId)','body_id',t.body_id,{mode:'numeric',dir:'ltr'})}${field('پارامترهای پترن به ترتیب','params',t.params,{area:true,wide:true,help:'هر مقدار در یک خط؛ مثلاً {full_name} در خط اول و {balance} در خط دوم. ترتیب باید با پنل ملی‌پیامک یکسان باشد.'})}</div><div class="wide nasr-form-grid" data-sms-reminders>${field('یادآوری کلاس / آزمون چند ساعت قبل؟','hours_before',t.hours_before,{mode:'numeric',help:'۱ تا ۱۶۸؛ مبنای آزمون آغاز روز آزمون است، چون ساعت آزمون در ترم ثبت نمی‌شود.'})}${field('شروع یادآوری شهریه چند روز پس از شروع ترم؟','debt_after_days',t.debt_after_days,{mode:'numeric'})}${field('تکرار یادآوری شهریه هر چند روز؟','repeat_days',t.repeat_days,{mode:'numeric'})}</div></div>`;
+  function templateModal(id,clone=false){const old=sms.templates.find(x=>+x.id===+id);const t=old?{...old,...(clone?{id:0,name:old.name+' (کپی)',event:'manual'}:{})}:{name:'',purpose:'general',event:'manual',mode:'text',content:'',params:'',body_id:'',audience:'student',student_phones:'primary',active:1,branch_id:'',term_id:'',class_id:'',hours_before:2,debt_after_days:7,repeat_days:7};
+    const body=`<div class="nasr-form-grid">${field('نام قالب','name',t.name,{required:true,maxlength:150})}${select('کاربرد پیامک','purpose',t.purpose,Object.entries(sms.config.purposes))}${select('زمان / رویداد ارسال','event',t.event,Object.entries(sms.config.events))}${select('گیرنده','audience',t.audience,[['student','خود زبان‌آموز'],['family','خانواده‌های مرتبط'],['both','زبان‌آموز و خانواده‌ها']])}<div data-sms-student-phones ${t.audience==='family'?'hidden':''}>${studentPhoneSelect(t.student_phones)}</div>${select('روش ارسال','mode',t.mode,[['text','پیام متنی از خط شما'],['pattern','پترن خدماتی تأییدشده']])}${check('قالب فعال باشد','active',+t.active)}${scopeFields(t)}${field('متن پیام / متن مرجع پترن','content',t.content,{area:true,wide:true,help:'در حالت پترن، متن واقعی از قالب تأییدشدهٔ ملی‌پیامک می‌آید؛ متن مرجع را دقیقاً مطابق آن بنویسید.'})}<div class="wide nasr-sms-vars">${Object.entries(sms.config.variables).map(([k,label])=>`<button type="button" class="nasr-button text" data-action="sms-variable" data-id="${h(k)}" title="${h(label)}"><bdi>{${h(k)}}</bdi> · ${h(label)}</button>`).join('')}</div><div class="wide nasr-form-grid" data-sms-pattern ${t.mode!=='pattern'?'hidden':''}>${field('کد پترن (bodyId)','body_id',t.body_id,{mode:'numeric',dir:'ltr'})}${field('پارامترهای پترن به ترتیب','params',t.params,{area:true,wide:true,help:'هر مقدار در یک خط؛ مثلاً {full_name} در خط اول و {balance} در خط دوم. ترتیب باید با پنل ملی‌پیامک یکسان باشد.'})}</div><div class="wide nasr-form-grid" data-sms-reminders>${field('یادآوری کلاس / آزمون چند ساعت قبل؟','hours_before',t.hours_before,{mode:'numeric',help:'۱ تا ۱۶۸؛ مبنای آزمون آغاز روز آزمون است، چون ساعت آزمون در ترم ثبت نمی‌شود.'})}${field('شروع یادآوری شهریه چند روز پس از شروع ترم؟','debt_after_days',t.debt_after_days,{mode:'numeric'})}${field('تکرار یادآوری شهریه هر چند روز؟','repeat_days',t.repeat_days,{mode:'numeric'})}</div></div>`;
     modal(t.id?'ویرایش قالب':'قالب جدید',body,async form=>{const d=formData(form);d.version=t.version;const result=await api('sms/templates'+(t.id?'/'+t.id:''),d);closeModal();toast(result.message);await render();},'ذخیرهٔ قالب',true);
   }
-  function newPage(){return `<section class="nasr-panel"><form id="nasr-sms-preview" data-request-key="${uuid()}"><h3>ارسال تکی، گروهی یا زمان‌بندی‌شده</h3><div class="nasr-form-grid">${field('عنوان این ارسال','title','',{maxlength:190,help:'برای تشخیص در گزارش ارسال'})}${select('قالب پیامک','template_id','',[['','قالب را انتخاب کنید'],...sms.templates.filter(t=>+t.active).map(t=>[t.id,t.name])])}${scopeFields()}${select('یک فرد ثبت‌نام‌شده (اختیاری)','student_id','',[['','همهٔ افراد محدودهٔ انتخابی'],...sms.options.people.filter(p=>['student','teacher'].includes(p.kind)&&p.student_code&&!p.deleted_at).map(p=>[p.user_id,`${fullName(p)} · ${p.kind==='teacher'?'معلم · ':''}${p.student_code}`])])}${check('فقط افراد بدون هیچ پرداخت موفق','unpaid',false)}${field('تاریخ ارسال (اختیاری)','send_date','',{date:true,dir:'ltr',help:'خالی: پس از تأیید و در ساعات مجاز ارسال'})}${field('ساعت ارسال به وقت تهران','send_time','',{dir:'ltr',placeholder:'16:30'})}<div class="wide" id="nasr-sms-template-detail"></div></div><button type="submit" class="nasr-button primary">ساخت پیش‌نمایش مخاطبان و متن</button></form></section>`;}
+  const smsScheduleFields=()=>field('تاریخ ارسال (اختیاری)','send_date','',{date:true,dir:'ltr'})+
+    field('ساعت ارسال به وقت تهران','send_time','',{dir:'ltr',placeholder:'16:30'});
+  function termPage(){
+    const terms=sms.options.terms.filter(t=>+t.active && !t.deleted_at);
+    return `<section class="nasr-panel">
+      <form id="nasr-sms-preview" data-request-key="${uuid()}">
+        <input type="hidden" name="audience_scope" value="term">
+        <h3>ارسال پیامک به همهٔ زبان‌آموزان ترم</h3>
+        <p class="nasr-muted">همهٔ کلاس‌های فعال ترم در نظر گرفته می‌شوند. برای هر شمارهٔ یکتا یک پیام ساخته می‌شود.</p>
+        <div class="nasr-form-grid">
+          ${select('ترم','term_id','',[['','ترم را انتخاب کنید'],...terms.map(t=>[t.id,`${t.name} · ${t.branch_name || 'بدون شعبه'}`])])}
+          ${studentPhoneSelect('primary')}
+          ${field('عنوان این ارسال (اختیاری)','title','',{maxlength:190})}
+          ${field('متن پیامک عمومی','content','',{area:true,wide:true,required:true})}
+          ${smsScheduleFields()}
+        </div>
+        <button type="submit" class="nasr-button primary">ساخت پیش‌نمایش مخاطبان و متن</button>
+      </form>
+    </section>`;
+  }
+  function newPage(){return `<section class="nasr-panel"><form id="nasr-sms-preview" data-request-key="${uuid()}"><h3>ارسال تکی، گروهی یا زمان‌بندی‌شده</h3><div class="nasr-form-grid">${field('عنوان این ارسال','title','',{maxlength:190,help:'برای تشخیص در گزارش ارسال'})}${select('قالب پیامک','template_id','',[['','قالب را انتخاب کنید'],...sms.templates.filter(t=>+t.active).map(t=>[t.id,t.name])])}${scopeFields()}${select('یک فرد ثبت‌نام‌شده (اختیاری)','student_id','',[['','همهٔ افراد محدودهٔ انتخابی'],...sms.options.people.filter(p=>['student','teacher'].includes(p.kind)&&p.student_code&&!p.deleted_at).map(p=>[p.user_id,`${fullName(p)} · ${p.kind==='teacher'?'معلم · ':''}${p.student_code}`])])}${check('فقط افراد بدون هیچ پرداخت موفق','unpaid',false)}${smsScheduleFields()}<div class="wide" id="nasr-sms-template-detail"></div></div><button type="submit" class="nasr-button primary">ساخت پیش‌نمایش مخاطبان و متن</button></form></section>`;}
   function templatePreview(form){const t=sms.templates.find(x=>+x.id===+form.elements.template_id.value);const box=form.querySelector('#nasr-sms-template-detail');if(!t){box.innerHTML='';return;}
-    box.innerHTML=`<p>گیرنده: ${h({student:'زبان‌آموز',family:'خانواده‌های مرتبط',both:'زبان‌آموز و خانواده'}[t.audience])} · ${h(sms.config.purposes[t.purpose])}</p><pre class="nasr-sms-text">${h(t.content)}</pre>${t.mode==='pattern'?`<p>پترن خدماتی ${h(t.body_id)}؛ پارامترها به ترتیب:</p><pre class="nasr-sms-text">${h(t.params)}</pre>`:''}<div class="nasr-form-grid">${t.purpose==='attendance'?field('شماره جلسهٔ ثبت‌شده','session_no','',{mode:'numeric',required:true})+select('فقط افراد با وضعیت ثبت‌شدهٔ','attendance_status','absent',[['absent','غایب'],['late','تأخیر'],['present','حاضر'],['excused','موجه']],'کلاس مشخص را انتخاب کنید؛ تاریخ از حضور و غیاب ذخیره‌شده خوانده می‌شود.'):''}${t.purpose==='exam'?field('تاریخ آزمون','exam_date','',{date:true,dir:'ltr',required:true})+field('عنوان آزمون','exam_name','آزمون',{required:true}):''}${t.purpose==='payment'?field('شناسهٔ پرداخت موفق','payment_id','',{mode:'numeric',required:true,help:'شناسه در تاریخچهٔ ثبت پرداخت موجود است. برای رسید خودکار، رویداد «پس از پرداخت موفق» را روی قالب تنظیم کنید.'}):''}</div>`;
+    box.innerHTML=`<p>گیرنده: ${h({student:'زبان‌آموز',family:'خانواده‌های مرتبط',both:'زبان‌آموز و خانواده'}[t.audience])} · ${h(sms.config.purposes[t.purpose])}</p><pre class="nasr-sms-text">${h(t.content)}</pre>${t.mode==='pattern'?`<p>پترن خدماتی ${h(t.body_id)}؛ پارامترها به ترتیب:</p><pre class="nasr-sms-text">${h(t.params)}</pre>`:''}<div class="nasr-form-grid">${t.audience!=='family'?studentPhoneSelect(t.student_phones):''}${t.purpose==='attendance'?field('شماره جلسهٔ ثبت‌شده','session_no','',{mode:'numeric',required:true})+select('فقط افراد با وضعیت ثبت‌شدهٔ','attendance_status','absent',[['absent','غایب'],['late','تأخیر'],['present','حاضر'],['excused','موجه']],'کلاس مشخص را انتخاب کنید؛ تاریخ از حضور و غیاب ذخیره‌شده خوانده می‌شود.'):''}${t.purpose==='exam'?field('تاریخ آزمون','exam_date','',{date:true,dir:'ltr',required:true})+field('عنوان آزمون','exam_name','آزمون',{required:true}):''}${t.purpose==='payment'?field('شناسهٔ پرداخت موفق','payment_id','',{mode:'numeric',required:true,help:'شناسه در تاریخچهٔ ثبت پرداخت موجود است. برای رسید خودکار، رویداد «پس از پرداخت موفق» را روی قالب تنظیم کنید.'}):''}</div>`;
     for(const k of ['branch_id','term_id','class_id'])if(t[k]!=='' && form.elements[k])form.elements[k].value=t[k];
+  }
+  function feeBreakdown(enrollment){
+    const labels=Object.entries(sms.config.fee_variables || {});
+    if(!labels.length)return '';
+    const sum=['base_fee','extras_fee','snack_stationery_fee','private_fee','other_fee']
+      .reduce((total,key)=>total+(Number(enrollment[key])||0),0);
+    const amounts={fee:enrollment.net_fee,discount_amount:Math.max(0,sum-Number(enrollment.net_fee))};
+    return `<details class="nasr-alert">
+      <summary>ریز هزینه‌های این کلاس</summary>
+      <div class="nasr-finance-overview">${labels.map(([key,label])=>`<div><small>${h(label)}</small><strong>${money(amounts[key] ?? enrollment[key] ?? 0)}</strong></div>`).join('')}</div>
+    </details>`;
   }
   // The row supplies the student and class; template selection never widens this scope.
   async function studentSMS(id,el){
@@ -133,7 +169,7 @@ window.NasrFeatures = function (A) {
       if(!available.length)return modal('ارسال پیامک برای '+fullName(e),'<p>قالب فعال متناسب با این کلاس وجود ندارد.</p>'+link('مدیریت قالب‌های پیامک','sms/templates','primary'),null);
       const scope=`<p><strong>${h(fullName(e))}</strong> · کد ${num(e.student_code)}</p><p class="nasr-muted">${h(c.name)} · ${h(c.term_name)} · ${h(c.branch_name || 'شعبه تعیین نشده')}</p>`;
       let requestKey=uuid(),lastPayload='';
-      modal('ارسال پیامک برای '+fullName(e),scope+(!config.settings.enabled?'<p class="nasr-alert">ارسال پیامک غیرفعال است.</p>':'')+`<fieldset data-student-sms-fields style="border:0;padding:0;margin:0;min-width:0"><div class="nasr-form-grid">${select('نوع پیامک','student_sms_purpose','',[['','نوع پیامک را انتخاب کنید'],...Object.entries(config.purposes).filter(([key])=>available.some(t=>t.purpose===key))])}${select('قالب پیامک','template_id','',[['','ابتدا نوع پیامک را انتخاب کنید']])}<div class="wide" id="nasr-sms-template-detail"></div></div></fieldset>`,async form=>{
+      modal('ارسال پیامک برای '+fullName(e),scope+feeBreakdown(e)+(!config.settings.enabled?'<p class="nasr-alert">ارسال پیامک غیرفعال است.</p>':'')+`<fieldset data-student-sms-fields style="border:0;padding:0;margin:0;min-width:0"><div class="nasr-form-grid">${select('نوع پیامک','student_sms_purpose','',[['','نوع پیامک را انتخاب کنید'],...Object.entries(config.purposes).filter(([key])=>available.some(t=>t.purpose===key))])}${select('قالب پیامک','template_id','',[['','ابتدا نوع پیامک را انتخاب کنید']])}<div class="wide" id="nasr-sms-template-detail"></div></div></fieldset>`,async form=>{
         const data=formData(form),template=available.find(t=>+t.id===+data.template_id);
         if(!template)throw new Error('نوع و قالب پیامک را انتخاب کنید.');
         const payload={...data,student_id:+e.student_id,class_id:+c.id,term_id:+c.term_id,branch_id:+c.branch_id || 0,title:('ارسال دستی · '+fullName(e)+' · '+c.name+' · '+template.name).slice(0,180)};
@@ -175,12 +211,87 @@ window.NasrFeatures = function (A) {
       form.elements.template_id.addEventListener('change',updateDetail);
     }finally{el.disabled=false;}
   }
+  async function classSMS(id,el){
+    if(!isManager())throw new Error('ارسال پیامک فقط برای مدیر و منشی قابل دسترسی است.');
+    const route=location.hash;el.disabled=true;
+    try{
+      const detail=+S.detail?.class?.id===+id?S.detail:await api('classes/'+Number(id)),c=detail.class;
+      if(!c||!+c.active)throw new Error('برای ارسال پیامک، کلاس فعال را انتخاب کنید.');
+      const [config,templates]=await Promise.all([api('sms/config'),api('sms/templates')]);
+      if(location.hash!==route)return;
+      sms.config=config;sms.templates=templates;
+      const available=templates.filter(t=>+t.active&&[['class_id',c.id],['term_id',c.term_id],['branch_id',c.branch_id||0]].every(([k,v])=>t[k]===''||+t[k]===+v));
+      if(!available.length)return modal('اطلاع‌رسانی پیامکی کلاس','<p>قالب فعال متناسب با این کلاس وجود ندارد.</p>'+link('مدیریت قالب‌های پیامک','sms/templates','primary'),null);
+      const students=detail.enrollments.filter(e=>+e.active&&+e.student_id);
+      if(!students.length)return modal('اطلاع‌رسانی پیامکی کلاس','<p>زبان‌آموز فعال قابل انتخابی در این کلاس وجود ندارد.</p>',null);
+      const scope=`<p><strong>${h(c.name)}</strong> · ${h(c.term_name)} · ${h(c.branch_name||'شعبه تعیین نشده')}</p>`;
+      let requestKey=uuid(),lastPayload='';
+      modal('اطلاع‌رسانی پیامکی کلاس',scope+(!config.settings.enabled?'<p class="nasr-alert">ارسال پیامک غیرفعال است.</p>':'')+`<fieldset data-class-sms-fields class="nasr-sms-fields"><div class="nasr-form-grid">${select('قالب پیامک','template_id','',[['','قالب را انتخاب کنید'],...available.map(t=>[t.id,t.name])])}<div class="wide" id="nasr-sms-template-detail"></div></div><section data-class-sms-roster hidden><h3>انتخاب زبان‌آموزان</h3><div class="nasr-class-sms-tools"><input type="search" data-class-sms-search aria-label="جست‌وجوی زبان‌آموزان این کلاس" placeholder="نام یا کد زبان‌آموزی"><label class="nasr-check"><input type="checkbox" data-class-sms-all>انتخاب همهٔ نتایج</label><button type="button" class="nasr-button text" data-class-sms-clear>لغو انتخاب‌ها</button></div><div class="nasr-class-sms-list">${students.map(e=>`<label class="nasr-class-sms-person" data-key="${h(fullName(e)+' '+englishName(e)+' '+e.student_code)}"><input type="checkbox" data-class-sms-enrollment value="${+e.id}" aria-label="انتخاب ${h(fullName(e))}"><span><strong>${h(fullName(e))}</strong><small>کد ${num(e.student_code)}</small></span></label>`).join('')}</div><p data-class-sms-count role="status" aria-live="polite"></p></section></fieldset>`,async form=>{
+        const data=formData(form),template=available.find(t=>+t.id===+data.template_id);
+        const ids=[...form.querySelectorAll('[data-class-sms-enrollment]:checked')].map(cb=>+cb.value);
+        if(!template)throw new Error('قالب پیامک را انتخاب کنید.');
+        if(!ids.length)throw new Error('حداقل یک زبان‌آموز را انتخاب کنید.');
+        if(template.purpose==='payment'&&ids.length!==1)throw new Error('برای قالب رسید پرداخت، فقط زبان‌آموز مربوط به همان پرداخت را انتخاب کنید.');
+        const payload={...data,enrollment_ids:ids,class_id:+c.id,term_id:+c.term_id,branch_id:+c.branch_id||0,title:('پیامک کلاس · '+c.name+' · '+template.name).slice(0,180)};
+        const signature=JSON.stringify(payload);if(lastPayload&&lastPayload!==signature)requestKey=uuid();lastPayload=signature;
+        const fields=form.querySelector('[data-class-sms-fields]');fields.disabled=true;
+        try{
+          const preview=await api('sms/preview',{...payload,request_key:requestKey}),report=await studentSMSReport(preview.id);
+          if(!form.isConnected||location.hash!==route)return;
+          if(report.items.some(m=>!ids.includes(+m.enrollment_id)))throw new Error('گیرنده‌های پیش‌نمایش با انتخاب شما مطابقت ندارند؛ دوباره تلاش کنید.');
+          if(!report.items.length)throw new Error('گیرندهٔ قابل ارسال برای انتخاب شما وجود ندارد.');
+          if(report.items.length>5000)throw new Error('تعداد گیرنده‌ها بیش از ۵۰۰۰ است؛ تعداد زبان‌آموزان انتخاب‌شده را کاهش دهید.');
+          if(report.campaign.state!=='draft')return classSMSResult(report,ids,route);
+          const represented=new Set(report.items.map(m=>+m.enrollment_id));
+          modal('بررسی و ارسال پیامک گروهی',scope+`<p>${num(represented.size)} زبان‌آموز · ${num(report.items.length)} گیرنده · ${h(template.name)}</p>`+studentSMSMessages(report.items,true)+(represented.size<ids.length?'<p class="nasr-alert">برای برخی از انتخاب‌شده‌ها گیرنده یا پیام قابل ارسال وجود ندارد.</p>':'')+(preview.skipped?`<p class="nasr-alert">${num(preview.skipped)} مورد کنار گذاشته شد. ${h((preview.reasons||[]).join(' '))}</p>`:'')+check('متن و گیرنده‌های انتخاب‌شده را بررسی کرده‌ام و ارسال پیامک را تأیید می‌کنم.','confirm',false),async confirmForm=>{
+            if(!formData(confirmForm).confirm)throw new Error('ارسال پیامک را تأیید کنید.');
+            const current=await studentSMSReport(preview.id);
+            if(!confirmForm.isConnected||location.hash!==route)return;
+            if(current.items.some(m=>!ids.includes(+m.enrollment_id)))throw new Error('مخاطبان این ارسال تغییر کرده‌اند؛ پیش‌نمایش تازه بگیرید.');
+            if(current.campaign.state==='draft')await api('sms/campaigns/'+preview.id,{action:'queue',confirm:true,process_now:true,selection:'selected',ids:report.items.map(m=>+m.id)});
+            const result=await studentSMSReport(preview.id);
+            if(confirmForm.isConnected&&location.hash===route)classSMSResult(result,ids,route);
+          },'ارسال پیامک');
+        }finally{fields.disabled=false;}
+      },'نمایش متن نهایی و گیرنده‌ها',true);
+      const form=root.querySelector('#nasr-modal-form'),roster=form.querySelector('[data-class-sms-roster]'),all=form.querySelector('[data-class-sms-all]');
+      const boxes=()=>[...form.querySelectorAll('[data-class-sms-enrollment]')],visible=()=>boxes().filter(cb=>!cb.closest('label').hidden);
+      const sync=()=>{const selected=boxes().filter(cb=>cb.checked),shown=visible();form.querySelector('[data-class-sms-count]').textContent=`انتخاب‌شده: ${num(selected.length)} از ${num(students.length)} زبان‌آموز`;
+        all.disabled=!shown.length;all.checked=!!shown.length&&shown.every(cb=>cb.checked);all.indeterminate=shown.some(cb=>cb.checked)&&!all.checked;
+        form.querySelector('[type=submit]').disabled=!form.elements.template_id.value||!selected.length;
+      };
+      form.elements.template_id.required=true;
+      form.elements.template_id.addEventListener('change',()=>{boxes().forEach(cb=>cb.checked=false);templatePreview(form);roster.hidden=!form.elements.template_id.value;sync();});
+      form.addEventListener('change',event=>{if(event.target.matches('[data-class-sms-enrollment]'))sync();});
+      all.addEventListener('change',()=>{visible().forEach(cb=>cb.checked=all.checked);sync();});
+      form.querySelector('[data-class-sms-clear]').addEventListener('click',()=>{boxes().forEach(cb=>cb.checked=false);sync();});
+      const normalize=value=>String(value).normalize('NFKC').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).toLocaleLowerCase();
+      form.querySelector('[data-class-sms-search]').addEventListener('input',event=>{const q=normalize(event.target.value.trim());form.querySelectorAll('.nasr-class-sms-person').forEach(row=>row.hidden=!normalize(row.dataset.key).includes(q));sync();});sync();
+    }finally{el.disabled=false;}
+  }
+  function classSMSResult(report,ids,route){
+    modal('نتیجهٔ پیامک گروهی','<p data-class-sms-progress role="status"></p><div data-class-sms-result></div>'+link('مشاهده و پیگیری ارسال','sms/campaign/'+report.campaign.id,'primary'),null);
+    const dialog=root.querySelector('#nasr-dialog'),box=dialog.querySelector('[data-class-sms-result]'),progress=dialog.querySelector('[data-class-sms-progress]');let previous='',unchanged=0,steps=0;
+    const alive=()=>dialog.isConnected&&dialog.open&&location.hash===route;
+    const show=()=>{box.innerHTML=studentSMSMessages(report.items);const sent=report.items.filter(m=>m.status==='sent').length,waiting=report.items.filter(m=>m.status==='queued'||m.status==='sending').length;progress.textContent=`پذیرفته‌شده: ${num(sent)} · در انتظار: ${num(waiting)} · کل: ${num(report.items.length)}`;};
+    const advance=async()=>{
+      if(!alive())return;
+      if(report.items.some(m=>!ids.includes(+m.enrollment_id))){progress.textContent='گیرنده‌ها با انتخاب شما مطابقت ندارند؛ گزارش ارسال را بررسی کنید.';return;}
+      show();
+      if(report.campaign.state!=='queued'||report.queue?.block_code||!report.items.some(m=>m.status==='queued')||steps++>=5000)return;
+      const fingerprint=JSON.stringify(report.items.map(m=>[m.id,m.status,m.attempts]));unchanged=fingerprint===previous?unchanged+1:0;previous=fingerprint;if(unchanged>=3)return;
+      try{
+        await api('sms/campaigns/'+report.campaign.id,{action:'process',process_now:true});
+        if(!alive())return;report=await studentSMSReport(report.campaign.id);if(alive())setTimeout(advance,500);
+      }catch(error){if(alive()){progress.textContent='پیگیری ارسال متوقف شد: '+error.message;}}
+    };show();setTimeout(advance,500);
+  }
   async function studentSMSReport(id){
     const report=await api('sms/campaigns/'+Number(id));
     for(let page=2;page<=report.pages;page++){const next=await api('sms/campaigns/'+Number(id),undefined,{page});report.items.push(...next.items);}
     return report;
   }
-  function studentSMSMessages(items,preview=false){return items.map(m=>`<section class="nasr-student-sms-message"><strong>${h(m.recipient_name)}</strong><div dir="ltr">${h(m.recipient)}</div><pre class="nasr-sms-text">${h(m.content)}</pre>${m.mode==='pattern'?`<p>متن مرجع پترن ${h(m.body_id)}</p><pre class="nasr-sms-text">${h(JSON.parse(m.params).join(' | '))}</pre>`:''}${preview?'':`<p><strong>${h(smsStatus[m.status] || m.status)}</strong></p>${m.rec_id?`<p>شناسهٔ پیگیری: <bdi>${h(m.rec_id)}</bdi></p>`:''}${m.waiting_reason || m.error_message?`<p class="nasr-alert">${h(m.waiting_reason || m.error_message)}</p>`:''}`}</section>`).join('');}
+  function studentSMSMessages(items,preview=false){return items.map(m=>`<section class="nasr-student-sms-message"><strong>${h(m.recipient_name)}</strong>${recipientPhone(m)}<pre class="nasr-sms-text">${h(m.content)}</pre>${m.mode==='pattern'?`<p>متن مرجع پترن ${h(m.body_id)}</p><pre class="nasr-sms-text">${h(JSON.parse(m.params).join(' | '))}</pre>`:''}${preview?'':`<p><strong>${h(smsStatus[m.status] || m.status)}</strong></p>${m.rec_id?`<p>شناسهٔ پیگیری: <bdi>${h(m.rec_id)}</bdi></p>`:''}${m.waiting_reason || m.error_message?`<p class="nasr-alert">${h(m.waiting_reason || m.error_message)}</p>`:''}`}</section>`).join('');}
   function studentSMSResult(report){modal('نتیجهٔ درخواست پیامک',studentSMSMessages(report.items)+``+link('مشاهده و پیگیری ارسال','sms/campaign/'+report.campaign.id,'primary'),null);}
   async function campaignsPage(){const res=await api('sms/campaigns',undefined,{page:S.page});return `<section class="nasr-panel">${sectionHead('صف و گزارش ارسال','',button('تازه‌سازی','retry','','text')+button('پردازش صف اکنون','sms-process','','soft'))}${res.items.length?`<div class="nasr-table-wrap"><table><thead><tr><th>عنوان</th><th>وضعیت</th><th>زمان ارسال</th><th>کل</th><th>پذیرفته</th><th>در صف</th><th>خطا / نامشخص</th><th></th></tr></thead><tbody>${res.items.map(c=>`<tr><td>${h(c.title)}<small class="nasr-block">${c.source==='auto'?'خودکار':c.source==='test'?'آزمایشی':'دستی'} · #${num(c.id)}</small></td><td>${h(campaignStatus[c.state])}${c.state==='queued'&&!+c.waiting?'<small class="nasr-block">صف این مجموعه تمام شده</small>':''}</td><td>${date(c.scheduled_at,true)}</td><td>${num(c.total)}</td><td>${num(c.sent)}</td><td>${num(c.waiting)}</td><td>${num(c.problems)}</td><td>${link('مشاهده',`sms/campaign/${c.id}`,'text')}</td></tr>`).join('')}</tbody></table></div>${pager(res)}`:empty('هنوز ارسالی ساخته نشده','')}</section>`;}
   async function campaignPage(id){if(sms.campaignId!==+id){sms.campaignId=+id;sms.selected.clear();sms.selection='all';sms.status='';}const res=await api('sms/campaigns/'+Number(id),undefined,{page:S.page,status:sms.status});sms.current=res;
@@ -188,10 +299,11 @@ window.NasrFeatures = function (A) {
     const c=res.campaign;const draft=c.state==='draft';
     return `<section class="nasr-panel">${sectionHead(c.title,`${campaignStatus[c.state]} · زمان برنامه‌ریزی: ${date(c.scheduled_at,true)}`,button('تازه‌سازی','retry','','text')+button('خروجی CSV','sms-export',id,'text'))}<div class="nasr-report-summary">${res.counts.map(x=>`<div><span>${h(smsStatus[x.status])}</span><strong>${num(x.count)}</strong></div>`).join('')}</div>
     ${draft?`${select('انتخاب مخاطبان','sms_selection',sms.selection,[['all','همهٔ مخاطبان این پیش‌نمایش'],['selected','فقط ردیف‌هایی که انتخاب می‌کنم']])}<p id="nasr-sms-selected">انتخاب دستی: ${num(sms.selected.size)} نفر</p>`:select('فیلتر وضعیت پیام','sms_status',sms.status,[['','همه'],...Object.entries(smsStatus)])}<div class="nasr-actions">${draft?button('تأیید مخاطبان و ارسال','sms-queue',id,'primary'):''}${c.state==='queued'?button('پردازش صف اکنون','sms-process','','soft')+button('توقف صف','sms-pause',id,'soft'):''}${c.state==='paused'?button('ادامهٔ صف','sms-resume',id,'primary'):''}${c.state!=='cancelled'?button('لغو پیام‌های باقی‌مانده','sms-cancel',id,'text danger'):''}</div>
-    <div class="nasr-table-wrap"><table><thead><tr>${draft?'<th>انتخاب</th>':''}<th>گیرنده</th><th>متن نهایی</th><th>وضعیت ارسال و تحویل</th><th>پیگیری</th></tr></thead><tbody>${res.items.map(m=>`<tr>${draft?`<td><input type="checkbox" aria-label="انتخاب ${h(m.recipient_name)}" data-sms-recipient="${m.id}" ${sms.selected.has(+m.id)?'checked':''}></td>`:''}<td>${h(m.recipient_name)}<small class="nasr-block" dir="ltr">${h(m.recipient)}</small></td><td class="nasr-sms-message-cell"><pre class="nasr-sms-text">${h(m.content)}</pre>${m.mode==='pattern'?`<small>متن مرجع پترن ${h(m.body_id)}</small><pre class="nasr-sms-text">${h(JSON.parse(m.params).join(' | '))}</pre>`:''}<small>${num(m.content.length)} نویسه؛ هزینه تابع تعرفه و تعداد بخش‌های ملی‌پیامک است.</small></td><td>${draft?'پیش‌نمایش':h(smsStatus[m.status])}${m.waiting_reason?`<p class="nasr-alert">${h(m.waiting_reason)}</p>`:''}<small class="nasr-block">تعداد تلاش ارسال: ${num(m.attempts)}</small><small class="nasr-block">${h(m.delivery_text || '')}</small>${m.error_message?`<p class="nasr-alert error">${h(m.error_message)}</p>`:''}${m.rec_id?`<bdi>${h(m.rec_id)}</bdi>`:''}</td><td>${m.status==='sent'?button('بررسی تحویل','sms-delivery',m.id,'text'):''}${['failed','unknown'].includes(m.status)&&['queued','paused'].includes(c.state)?button('تلاش مجدد','sms-retry',m.id,'text'):''}${m.sent_at?date(m.sent_at,true):''}</td></tr>`).join('')}</tbody></table></div>${pager(res)}</section>`;
+    <div class="nasr-table-wrap"><table><thead><tr>${draft?'<th>انتخاب</th>':''}<th>گیرنده</th><th>متن نهایی</th><th>وضعیت ارسال و تحویل</th><th>پیگیری</th></tr></thead><tbody>${res.items.map(m=>`<tr>${draft?`<td><input type="checkbox" aria-label="انتخاب ${h(m.recipient_name)}" data-sms-recipient="${m.id}" ${sms.selected.has(+m.id)?'checked':''}></td>`:''}<td>${h(m.recipient_name)}${recipientPhone(m)}</td><td class="nasr-sms-message-cell"><pre class="nasr-sms-text">${h(m.content)}</pre>${m.mode==='pattern'?`<small>متن مرجع پترن ${h(m.body_id)}</small><pre class="nasr-sms-text">${h(JSON.parse(m.params).join(' | '))}</pre>`:''}<small>${num(m.content.length)} نویسه؛ هزینه تابع تعرفه و تعداد بخش‌های ملی‌پیامک است.</small></td><td>${draft?'پیش‌نمایش':h(smsStatus[m.status])}${m.waiting_reason?`<p class="nasr-alert">${h(m.waiting_reason)}</p>`:''}<small class="nasr-block">تعداد تلاش ارسال: ${num(m.attempts)}</small><small class="nasr-block">${h(m.delivery_text || '')}</small>${m.error_message?`<p class="nasr-alert error">${h(m.error_message)}</p>`:''}${m.rec_id?`<bdi>${h(m.rec_id)}</bdi>`:''}</td><td>${m.status==='sent'?button('بررسی تحویل','sms-delivery',m.id,'text'):''}${['failed','unknown'].includes(m.status)&&['queued','paused'].includes(c.state)?button('تلاش مجدد','sms-retry',m.id,'text'):''}${m.sent_at?date(m.sent_at,true):''}</td></tr>`).join('')}</tbody></table></div>${pager(res)}</section>`;
   }
   async function optoutPage(){const rows=await api('sms/optouts');return `<section class="nasr-panel"><h3>شماره‌هایی که پیامک دریافت نکنند</h3><form id="nasr-sms-optout"><div class="nasr-form-grid">${field('شماره همراه','phone','',{mode:'tel',dir:'ltr',required:true})}${field('توضیح','note','',{maxlength:300})}</div><button type="submit" class="nasr-button primary">افزودن به فهرست عدم ارسال</button></form><div class="nasr-table-wrap"><table><thead><tr><th>شماره</th><th>توضیح</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td dir="ltr">${h(r.phone)}</td><td>${h(r.note)}</td><td>${button('حذف از فهرست','sms-optout-remove',r.phone,'text')}</td></tr>`).join('')}</tbody></table></div></section>`;}
   async function smsAction(action,id,el){
+    if(action==='sms-class')return classSMS(id,el);
     if(action==='sms-student')return studentSMS(id,el);
     if(action==='sms-template'||action==='sms-clone')return templateModal(id,action==='sms-clone');
     if(action==='sms-variable'){const form=el.closest('form');const area=sms.lastArea?.isConnected?sms.lastArea:form.querySelector('[name=content]');area.setRangeText('{'+id+'}',area.selectionStart,area.selectionEnd,'end');area.focus();return;}
@@ -211,6 +323,10 @@ window.NasrFeatures = function (A) {
   root.addEventListener('focusin',e=>{if(e.target.matches('textarea[name=content],textarea[name=params]'))sms.lastArea=e.target;});
   root.addEventListener('change',async e=>{try{const el=e.target;
     if(el.name==='mode'&&el.closest('#nasr-modal-form'))el.closest('form').querySelector('[data-sms-pattern]').hidden=el.value!=='pattern';
+    if(el.name==='audience'){
+      const phones=el.form?.querySelector('[data-sms-student-phones]');
+      if(phones)phones.hidden=el.value==='family';
+    }
     if(el.name==='template_id'&&el.closest('#nasr-sms-preview'))templatePreview(el.closest('form'));
     if(el.name==='sms_selection')sms.selection=el.value;
     if(el.name==='sms_status'){sms.status=el.value;S.page=1;await render();}

@@ -5,8 +5,25 @@ defined('ABSPATH') || exit;
 trait SMS_Data {
     public static function purposes(){return array('general'=>'اطلاع‌رسانی عمومی','schedule'=>'اعلام برنامهٔ کلاس','debt'=>'یادآوری شهریه','enrollment'=>'ثبت‌نام در کلاس','payment'=>'رسید پرداخت','grades'=>'اعلام نمره','attendance'=>'غیبت و تأخیر','exam'=>'اطلاع‌رسانی آزمون');}
     public static function event_names(){return array('manual'=>'ارسال دستی / زمان‌بندی توسط مدیر','enrolled'=>'پس از ثبت‌نام در کلاس','schedule_changed'=>'پس از تغییر برنامهٔ کلاس','payment_received'=>'پس از پرداخت موفق','grades_saved'=>'پس از ثبت نمره','absence'=>'پس از ثبت غیبت','late'=>'پس از ثبت تأخیر','class_reminder'=>'یادآوری پیش از جلسه','debt_reminder'=>'یادآوری دوره‌ای شهریه','exam_reminder'=>'یادآوری پیش از آزمون');}
-    public static function variables(){return array('academy'=>'نام آموزشگاه','first_name'=>'نام فارسی زبان‌آموز','last_name'=>'نام خانوادگی فارسی','full_name'=>'نام کامل فارسی','english_name'=>'نام کامل انگلیسی','student_code'=>'کد زبان‌آموز','recipient_name'=>'نام گیرنده','class_name'=>'نام کلاس','term_name'=>'نام ترم','branch_name'=>'نام شعبه','teacher_name'=>'نام معلم','schedule'=>'روزها و ساعت کلاس','start_time'=>'ساعت شروع','duration'=>'مدت جلسه (دقیقه)','room'=>'اتاق','term_start'=>'شروع ترم','term_end'=>'پایان ترم','balance'=>'ماندهٔ شهریهٔ این کلاس','paid'=>'جمع پرداخت موفق','fee'=>'شهریهٔ خالص','currency'=>'واحد شهریه','payment_amount'=>'مبلغ پرداخت اخیر','payment_date'=>'تاریخ پرداخت اخیر','total_grade'=>'نمره کل','session_no'=>'شماره جلسه','session_date'=>'تاریخ جلسه','attendance_status'=>'وضعیت حضور','exam_date'=>'تاریخ آزمون','exam_name'=>'نام آزمون','support_phone'=>'شماره پشتیبانی');}
-    public static function template_defaults(){return array('mode'=>'text','content'=>'','body_id'=>'','params'=>'','audience'=>'student','branch_id'=>'','term_id'=>'','class_id'=>'','hours_before'=>2,'debt_after_days'=>7,'repeat_days'=>7);}
+    public static function variables(){return array('academy'=>'نام آموزشگاه','first_name'=>'نام فارسی زبان‌آموز','last_name'=>'نام خانوادگی فارسی','full_name'=>'نام کامل فارسی','english_name'=>'نام کامل انگلیسی','student_code'=>'کد زبان‌آموز','recipient_name'=>'نام گیرنده','class_name'=>'نام کلاس','term_name'=>'نام ترم','branch_name'=>'نام شعبه','teacher_name'=>'نام معلم','schedule'=>'روزها و ساعت کلاس','start_time'=>'ساعت شروع','duration'=>'مدت جلسه (دقیقه)','room'=>'اتاق','term_start'=>'شروع ترم','term_end'=>'پایان ترم','currency'=>'واحد شهریه','payment_amount'=>'مبلغ پرداخت اخیر','payment_date'=>'تاریخ پرداخت اخیر','total_grade'=>'نمره کل','session_no'=>'شماره جلسه','session_date'=>'تاریخ جلسه','attendance_status'=>'وضعیت حضور','exam_date'=>'تاریخ آزمون','exam_name'=>'نام آزمون','support_phone'=>'شماره پشتیبانی')+self::fee_variables();}
+    private static function fee_variables(){
+        return array(
+            'base_fee'=>'شهریهٔ ثابت',
+            'extras_fee'=>'کپی و کتاب',
+            'snack_stationery_fee'=>'هزینهٔ خوراکی و تحریر',
+            'private_fee'=>'هزینهٔ خصوصی',
+            'other_fee'=>'سایر هزینه‌ها',
+            'discount_amount'=>'مبلغ تخفیف',
+            'fee'=>'جمع شهریه و هزینه‌ها پس از تخفیف',
+            'paid'=>'جمع پرداخت موفق',
+            'balance'=>'ماندهٔ بدهی این کلاس',
+        );
+    }
+    public static function template_defaults(){return array('mode'=>'text','content'=>'','body_id'=>'','params'=>'','audience'=>'student','student_phones'=>'primary','branch_id'=>'','term_id'=>'','class_id'=>'','hours_before'=>2,'debt_after_days'=>7,'repeat_days'=>7);}
+    private static function student_phones($choice){
+        self::need(in_array($choice,array('primary','secondary','both'),true),'شمارهٔ گیرنده را از گزینه‌های شمارهٔ اول، دوم یا هر دو انتخاب کنید.');
+        return $choice;
+    }
     public static function samples(){return array(
         array('name'=>'اعلام برنامه کلاس','purpose'=>'schedule','content'=>'{full_name} عزیز، برنامه کلاس {class_name} در ترم {term_name}: {schedule}. محل: {room}. {academy}'),
         array('name'=>'یادآوری شهریه','purpose'=>'debt','content'=>'{full_name} عزیز، مانده شهریه کلاس {class_name} شما {balance} {currency} است. لطفاً برای پرداخت با آموزشگاه هماهنگ کنید. {academy}'),
@@ -29,6 +46,7 @@ trait SMS_Data {
         $v=self::template_defaults();foreach(array('content'=>2000,'params'=>2000,'body_id'=>25)as$k=>$max)$v[$k]=self::clean($b[$k]??'',$max);
         $v['body_id']=Support::digits($v['body_id']);
         foreach(array('mode'=>array('text','pattern'),'audience'=>array('student','family','both'))as$k=>$values){self::need(in_array($b[$k]??'', $values,true),'روش ارسال یا گیرنده معتبر نیست.');$v[$k]=$b[$k];}
+        $v['student_phones']=self::student_phones($b['student_phones']??$old['student_phones']??$v['student_phones']);
         self::need($v['content']!=='','متن قالب / متن مرجع پترن را وارد کنید.');
         if($v['mode']==='pattern'){self::need(preg_match('/^[1-9]\d{0,9}$/D',$v['body_id']),'کد عددی پترن تأییدشده را وارد کنید.');self::need(trim($v['params'])!=='','متغیرهای پترن را به ترتیب، هر کدام در یک خط وارد کنید.');}
         foreach(array('content','params')as$k){preg_match_all('/\{([^{}]+)\}/u',$v[$k],$vars);foreach($vars[1]as$var)self::need(isset(self::variables()[$var]),'متغیر ناشناخته: '.$var);}
@@ -57,15 +75,49 @@ trait SMS_Data {
         if(!empty($f['debt']))$where.=' AND e.net_fee>COALESCE(pay.paid,0)';
         if(!empty($f['unpaid']))$where.=' AND COALESCE(pay.paid,0)=0';
         if($after)$where.=$wpdb->prepare(' AND e.id>%d',$after);
-        $sql='SELECT e.id enrollment_id,e.student_id,e.net_fee,COALESCE(pay.paid,0) paid,GREATEST(e.net_fee-COALESCE(pay.paid,0),0) balance,e.listening,e.speaking,e.reading,e.writing,e.midterm,e.final_exam,p.first_name,p.last_name,p.first_name_en,p.last_name_en,p.mobile,p.student_code,c.id class_id,c.name class_name,c.schedule,c.class_days,c.class_day,c.start_time,c.duration,c.room,c.teacher_id,t.id term_id,t.name term_name,t.branch_id,t.start_date,t.end_date,t.mid_date,t.final_date,COALESCE(b.name,\'تعیین نشده\') branch_name,CONCAT(teacher.first_name,\' \',teacher.last_name) teacher_name FROM '.Support::table('enrollments').' e JOIN '.Support::table('people').' p ON p.user_id=e.student_id JOIN '.Support::table('classes').' c ON c.id=e.class_id JOIN '.Support::table('terms').' t ON t.id=c.term_id LEFT JOIN '.Support::table('branches').' b ON b.id=t.branch_id LEFT JOIN '.Support::table('people').' teacher ON teacher.user_id=c.teacher_id LEFT JOIN (SELECT enrollment_id,SUM(amount) paid FROM '.Support::table('payments')." WHERE status='success' AND voided_at IS NULL GROUP BY enrollment_id) pay ON pay.enrollment_id=e.id WHERE $where ORDER BY e.id LIMIT ".(int)$limit;
+        $sql='SELECT e.id enrollment_id,e.student_id,e.base_fee,e.extras_fee,e.snack_stationery_fee,e.private_fee,e.other_fee,e.net_fee,COALESCE(pay.paid,0) paid,GREATEST(e.net_fee-COALESCE(pay.paid,0),0) balance,e.listening,e.speaking,e.reading,e.writing,e.midterm,e.final_exam,p.first_name,p.last_name,p.first_name_en,p.last_name_en,p.mobile,p.extra_phone,p.student_code,c.id class_id,c.name class_name,c.schedule,c.class_days,c.class_day,c.start_time,c.duration,c.room,c.teacher_id,t.id term_id,t.name term_name,t.branch_id,t.start_date,t.end_date,t.mid_date,t.final_date,COALESCE(b.name,\'تعیین نشده\') branch_name,CONCAT(teacher.first_name,\' \',teacher.last_name) teacher_name FROM '.Support::table('enrollments').' e JOIN '.Support::table('people').' p ON p.user_id=e.student_id JOIN '.Support::table('classes').' c ON c.id=e.class_id JOIN '.Support::table('terms').' t ON t.id=c.term_id LEFT JOIN '.Support::table('branches').' b ON b.id=t.branch_id LEFT JOIN '.Support::table('people').' teacher ON teacher.user_id=c.teacher_id LEFT JOIN (SELECT enrollment_id,SUM(amount) paid FROM '.Support::table('payments')." WHERE status='success' AND voided_at IS NULL GROUP BY enrollment_id) pay ON pay.enrollment_id=e.id WHERE $where ORDER BY e.id LIMIT ".(int)$limit;
         $rows=$wpdb->get_results($sql,ARRAY_A);self::need(is_array($rows)&&!$wpdb->last_error,'خواندن مخاطبان انجام نشد.',500);return $rows;
     }
+    private static function term_students($term_id,$student_id=0){
+        global $wpdb;
+        $people=Support::table('people');
+        $enrollments=Support::table('enrollments');
+        $classes=Support::table('classes');
+        $terms=Support::table('terms');
+        $where=$student_id?$wpdb->prepare('AND p.user_id=%d',$student_id):'';
+        $limit=$student_id?1:5001;
+        $rows=$wpdb->get_results($wpdb->prepare(
+            "SELECT p.user_id student_id,p.first_name,p.last_name,p.mobile,p.extra_phone,t.id term_id
+             FROM $people p JOIN $terms t ON t.id=%d AND t.active=1 AND t.deleted_at IS NULL
+             WHERE p.kind IN ('student','teacher') AND p.active=1 AND p.deleted_at IS NULL $where
+             AND EXISTS (
+                 SELECT 1 FROM $classes c JOIN $enrollments e ON e.class_id=c.id
+                 WHERE c.term_id=t.id AND c.active=1 AND c.deleted_at IS NULL
+                 AND e.student_id=p.user_id AND e.active=1 AND e.deleted_at IS NULL
+             ) ORDER BY p.user_id LIMIT %d",
+            $term_id,$limit
+        ),ARRAY_A);
+        self::need(is_array($rows)&&!$wpdb->last_error,'خواندن زبان‌آموزان ترم انجام نشد.',500);
+        return $rows;
+    }
     public static function date_label($day){if(!$day)return 'تعیین نشده';$d=array_map('intval',explode('-',substr($day,0,10)));if(Support::settings()['calendar']==='jalali')$d=Support::gregorian_to_jalali($d[0],$d[1],$d[2]);return vsprintf('%04d/%02d/%02d',$d);}
+    private static function fee_values($c){
+        if(!isset($c['net_fee']))return array();
+        $fees=array();
+        foreach(array('base_fee','extras_fee','snack_stationery_fee','private_fee','other_fee') as $key){
+            $fees[$key]=(string)($c[$key]??0);
+        }
+        $fees['discount_amount']=(string)max(0,array_sum($fees)-(int)$c['net_fee']);
+        $fees['fee']=(string)$c['net_fee'];
+        $fees['paid']=(string)$c['paid'];
+        $fees['balance']=(string)$c['balance'];
+        return $fees;
+    }
     private static function values($c,$extra=array()){
         $s=Support::settings();$name=trim(($c['first_name']??'').' '.($c['last_name']??''));
         $v=array('academy'=>$s['academy_name'],'support_phone'=>$s['support_phone'],'first_name'=>$c['first_name']??'','last_name'=>$c['last_name']??'','full_name'=>$name,'english_name'=>trim(($c['first_name_en']??'').' '.($c['last_name_en']??'')),'currency'=>$s['currency'],'recipient_name'=>$name);
-        foreach(array('student_code','class_name','term_name','branch_name','teacher_name','schedule','start_time','duration','room','balance','paid')as$k){if(array_key_exists($k,$c))$v[$k]=(string)($c[$k]??'');}
-        if(isset($c['net_fee']))$v['fee']=(string)$c['net_fee'];
+        foreach(array('student_code','class_name','term_name','branch_name','teacher_name','schedule','start_time','duration','room')as$k){if(array_key_exists($k,$c))$v[$k]=(string)($c[$k]??'');}
+        $v+=self::fee_values($c);
         if(isset($c['start_date'])){$v['term_start']=self::date_label($c['start_date']);$v['term_end']=self::date_label($c['end_date']);}
         if(array_key_exists('listening',$c)){$grades=array_intersect_key($c,array_flip(array('listening','speaking','reading','writing','midterm','final_exam')));$v['total_grade']=count($grades)===6&&!in_array(null,$grades,true)?(string)array_sum($grades):'در حال تکمیل';}
         return array_merge($v,$extra);
@@ -73,22 +125,43 @@ trait SMS_Data {
     private static function render_text($text,$values){
         return preg_replace_callback('/\{([^{}]+)\}/u',function($m)use($values){self::need(array_key_exists($m[1],$values),'اطلاعات متغیر {'.$m[1].'} برای این مخاطب/کاربرد موجود نیست.');return (string)$values[$m[1]];},$text);
     }
-    private static function destinations($c,$audience){
-        global $wpdb;$out=array();if(in_array($audience,array('student','both'),true))$out[]=array('user_id'=>$c['student_id'],'mobile'=>$c['mobile'],'name'=>trim($c['first_name'].' '.$c['last_name']));
+    private static function destinations($c,$audience,$student_phones){
+        global $wpdb;$out=array();
+        if(in_array($audience,array('student','both'),true)){
+            $name=trim($c['first_name'].' '.$c['last_name']);
+            foreach(array('primary'=>'mobile','secondary'=>'extra_phone') as $slot=>$field){
+                if($student_phones==='both'||$student_phones===$slot){
+                    $out[]=array('user_id'=>$c['student_id'],'mobile'=>$c[$field]??'','name'=>$name,'student_phone'=>$slot);
+                }
+            }
+        }
         if(in_array($audience,array('family','both'),true)){$rows=$wpdb->get_results($wpdb->prepare('SELECT p.user_id,p.mobile,CONCAT(p.first_name,\' \',p.last_name) name FROM '.Support::table('family_links').' l JOIN '.Support::table('people')." p ON p.user_id=l.family_id WHERE l.student_id=%d AND p.kind='family' AND p.active=1 AND p.deleted_at IS NULL",$c['student_id']),ARRAY_A);$out=array_merge($out,$rows?:array());}
         return $out;
     }
     private static function schedule_signature($c){return hash('sha256',wp_json_encode(array_intersect_key($c,array_flip(array('class_days','class_day','start_time','duration','start_date','end_date','room')))));}
     private static function make_message($c,$dest,$template,$extra=array()){
-        $phone=Support::phone($dest['mobile'],true);self::need(!is_wp_error($phone)&&$phone!=='','شماره همراه گیرنده معتبر نیست.');
-        $values=self::values($c,array_merge($extra,array('recipient_name'=>$dest['name'])));
-        $content=self::render_text($template['content'],$values);$params=array();
+        $phone=Support::phone($dest['mobile'],true);
+        $slot=$dest['student_phone']??'';
+        $phone_errors=array('primary'=>'شمارهٔ اول زبان‌آموز ثبت نشده یا شمارهٔ همراه معتبر نیست.','secondary'=>'شمارهٔ دوم زبان‌آموز ثبت نشده یا شمارهٔ همراه معتبر نیست.');
+        self::need(!is_wp_error($phone)&&$phone!=='',$phone_errors[$slot]??'شماره همراه گیرنده معتبر نیست.');
+        $term_broadcast=!empty($template['term_broadcast']);
+        $values=$term_broadcast?array():self::values($c,array_merge($extra,array('recipient_name'=>$dest['name'])));
+        $content=$term_broadcast?$template['content']:self::render_text($template['content'],$values);
+        $params=array();
         if($template['mode']==='pattern'){
             foreach(preg_split('/\R/u',trim($template['params']))as$line){$value=trim(self::render_text($line,$values));self::need($value!==''&&strpos($value,';')===false&&Support::length($value)<=500,'متغیر پترن خالی، بیش از حد طولانی یا حاوی ; است.');$params[]=$value;}
             self::need(count($params)<=20,'حداکثر ۲۰ متغیر برای پترن مجاز است.');
         }else{if(self::settings()['signature']!=='')$content.="\n".self::settings()['signature'];}
         self::need(trim($content)!==''&&Support::length($content)<=2000,'متن نهایی خالی یا بیشتر از ۲۰۰۰ نویسه است.');
         $ctx=array('purpose'=>$template['purpose'],'class_id'=>$c['class_id']??0,'balance'=>$c['balance']??null,'schedule_signature'=>isset($c['class_id'])?self::schedule_signature($c):'','extra'=>$extra);
+        if($slot!=='')$ctx['student_phone']=$slot;
+        if($term_broadcast)$ctx['term_id']=(int)$c['term_id'];
+        if(isset($c['net_fee'])){
+            $patterns=$template['mode']==='pattern'?$template['params']:'';
+            preg_match_all('/\{([^{}]+)\}/u',$template['content']."\n".$patterns,$variables);
+            $fees=array_intersect_key(self::fee_values($c),array_flip($variables[1]));
+            if($fees)$ctx['fees']=$fees;
+        }
         return array('template_id'=>$template['id']??0,'user_id'=>$dest['user_id'],'student_id'=>$c['student_id']??0,'enrollment_id'=>$c['enrollment_id']??0,'recipient'=>$phone,'recipient_name'=>$dest['name'],'content'=>$content,'params'=>wp_json_encode($params,JSON_UNESCAPED_UNICODE),'mode'=>$template['mode'],'body_id'=>$template['body_id'],'sender'=>self::settings()['sender'],'context_json'=>wp_json_encode($ctx,JSON_UNESCAPED_UNICODE));
     }
     private static function new_campaign($title,$template,$key,$source,$state,$scheduled,$expires){
@@ -113,15 +186,33 @@ trait SMS_Data {
         return $ids;
     }
     private static function preview($r){
-        global $wpdb;$b=self::body($r);$t=self::template($b['template_id']??0);self::need((int)$t['active'],'قالب غیرفعال است.');
+        global $wpdb;$b=self::body($r);
+        $scope=$b['audience_scope']??'';
+        self::need(in_array($scope,array('','term'),true),'نوع انتخاب مخاطبان معتبر نیست.');
+        $term_broadcast=$scope==='term';
+        if($term_broadcast){
+            foreach(array('template_id','branch_id','class_id','student_id','enrollment_ids','unpaid') as $filter){
+                self::need(!array_key_exists($filter,$b),'در ارسال ترمی فقط ترم را برای محدودهٔ مخاطبان انتخاب کنید.');
+            }
+            $content=self::clean($b['content']??'',2000);
+            self::need(trim($content)!=='','متن اطلاع‌رسانی ترم را وارد کنید.');
+            $t=array_merge(self::template_defaults(),array('id'=>0,'name'=>'اطلاع‌رسانی ترمی','purpose'=>'general','content'=>$content,'term_broadcast'=>true));
+        }else{
+            $t=self::template($b['template_id']??0);
+            self::need((int)$t['active'],'قالب غیرفعال است.');
+        }
+        $student_phones=self::student_phones($b['student_phones']??$t['student_phones']);
         $key=self::clean($b['request_key']??'',64);self::need(preg_match('/^[a-zA-Z0-9_-]{16,64}$/D',$key),'شناسه درخواست معتبر نیست.');
         $selected=self::manual_selection($b);
-        if($selected!==null){
-            $signature=$b;unset($signature['request_key']);$signature['enrollment_ids']=$selected;ksort($signature);
+        if($selected!==null||$term_broadcast||isset($b['student_phones'])){
+            $signature=$b;unset($signature['request_key']);
+            if($selected!==null)$signature['enrollment_ids']=$selected;
+            ksort($signature);
             $key=hash('sha256',$key.'|'.get_current_user_id().'|'.wp_json_encode($signature));
         }
         $prior=$wpdb->get_var($wpdb->prepare('SELECT id FROM '.Support::table('sms_campaigns').' WHERE request_key=%s',$key));if($prior)return array('id'=>(int)$prior,'message'=>'پیش‌نمایش قبلی همین درخواست باز شد.');
         $f=array();foreach(array('branch_id','term_id','class_id','student_id')as$k)$f[$k]=isset($b[$k])&&$b[$k]!==''?self::n($b[$k],$k==='branch_id'?0:1,PHP_INT_MAX):'';
+        if($term_broadcast)self::need($f['term_id']!=='','ترم را انتخاب کنید.');
         if($selected!==null)$f['enrollment_ids']=$selected;
         self::validate_scope($f);$f['debt']=$t['purpose']==='debt';$f['unpaid']=!empty($b['unpaid']);
         $scheduled=Support::now();if(!empty($b['send_date'])){$d=Support::date($b['send_date']);self::need(!is_wp_error($d),'تاریخ ارسال معتبر نیست.');$time=Support::digits(self::clean($b['send_time']??'',5));self::need(preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/D',$time),'ساعت ارسال مثل 16:30 باشد.');$dt=new \DateTimeImmutable($d.' '.$time,new \DateTimeZone('Asia/Tehran'));self::need($dt->getTimestamp()>time()&&$dt->getTimestamp()<time()+365*86400,'زمان ارسال باید در آینده و حداکثر یک سال بعد باشد.');$scheduled=$dt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');}
@@ -133,12 +224,13 @@ trait SMS_Data {
         }
         foreach(array('branch_id','term_id','class_id')as$k)if($t[$k]!=='') {self::need($f[$k]===''||(int)$f[$k]===(int)$t[$k],'محدودهٔ مخاطبان با محدودهٔ قالب مطابقت ندارد.');$f[$k]=$t[$k];}
         $expires=gmdate('Y-m-d H:i:s',strtotime($scheduled.' UTC')+self::settings()['expire_hours']*3600);
-        $rows=self::contexts($f);self::need(count($rows)<=5000,'بیش از ۵۰۰۰ ثبت‌نام یافت شد؛ شعبه، ترم یا کلاس را محدود کنید.');
+        $rows=$term_broadcast?self::term_students($f['term_id']):self::contexts($f);
+        self::need(count($rows)<=5000,$term_broadcast?'این ترم بیش از ۵۰۰۰ زبان‌آموز فعال دارد؛ کلاس‌ها را جداگانه انتخاب کنید.':'بیش از ۵۰۰۰ ثبت‌نام یافت شد؛ شعبه، ترم یا کلاس را محدود کنید.');
         $campaign=self::new_campaign(self::clean($b['title']??$t['name']),$t['id'],$key,'manual','draft',$scheduled,$expires);
         $count=0;$skipped=0;$reasons=array();$seen=array();
         foreach($rows as$c){
             if(!empty($extra['attendance_session_id'])){$actual=$wpdb->get_var($wpdb->prepare('SELECT status FROM '.Support::table('attendance').' WHERE session_id=%d AND enrollment_id=%d',$extra['attendance_session_id'],$c['enrollment_id']));if($actual!==$extra['attendance_raw'])continue;}
-            $dests=self::destinations($c,$t['audience']);if(!$dests){$skipped++;$reasons['خانوادهٔ فعال مرتبط ثبت نشده است.']=true;}
+            $dests=self::destinations($c,$t['audience'],$student_phones);if(!$dests){$skipped++;$reasons['خانوادهٔ فعال مرتبط ثبت نشده است.']=true;}
             foreach($dests as$d){try{$msg=self::make_message($c,$d,$t,$extra);$fingerprint=hash('sha256',$msg['recipient'].'|'.$msg['content'].'|'.$msg['params']);if(isset($seen[$fingerprint])){$skipped++;continue;}$seen[$fingerprint]=true;
                 $blocked=$wpdb->get_var($wpdb->prepare('SELECT id FROM '.Support::table('sms_optouts').' WHERE phone=%s',$msg['recipient']));if($blocked){$skipped++;$reasons['شماره در فهرست عدم ارسال است.']=true;continue;}
                 self::add_message($campaign,$msg,$key.':'.$fingerprint,$scheduled,$expires);$count++;
@@ -175,8 +267,15 @@ trait SMS_Data {
         $M=Support::table('sms_messages');$where=$wpdb->prepare('campaign_id=%d',$id);$page=max(1,absint($r['page']));
         $counts=$wpdb->get_results("SELECT status,COUNT(*) count FROM $M WHERE $where GROUP BY status",ARRAY_A);
         if(in_array($r['status'],array('queued','sending','sent','failed','unknown','skipped','cancelled'),true))$where.=$wpdb->prepare(' AND status=%s',$r['status']);
-        $rows=$wpdb->get_results("SELECT id,user_id,student_id,enrollment_id,recipient,recipient_name,content,params,mode,body_id,status,rec_id,delivery_text,delivery_code,error_code,error_message,attempts,scheduled_at,expires_at,sent_at FROM $M WHERE $where ORDER BY id LIMIT 50 OFFSET ".(($page-1)*50),ARRAY_A);
-        $queue=self::queue_status($id);foreach($rows as &$m)$m['waiting_reason']=self::waiting_reason($m,$c['state'],$queue);unset($m);
+        $rows=$wpdb->get_results("SELECT id,user_id,student_id,enrollment_id,recipient,recipient_name,content,params,mode,body_id,status,rec_id,delivery_text,delivery_code,error_code,error_message,attempts,scheduled_at,expires_at,sent_at,context_json FROM $M WHERE $where ORDER BY id LIMIT 50 OFFSET ".(($page-1)*50),ARRAY_A);
+        $queue=self::queue_status($id);
+        foreach($rows as &$m){
+            $m['waiting_reason']=self::waiting_reason($m,$c['state'],$queue);
+            $context=json_decode($m['context_json'],true)?:array();
+            $m['student_phone']=$context['student_phone']??(!empty($m['student_id'])&&(int)$m['user_id']===(int)$m['student_id']?'primary':'');
+            unset($m['context_json']);
+        }
+        unset($m);
         $total=(int)$wpdb->get_var("SELECT COUNT(*) FROM $M WHERE $where");return array('campaign'=>$c,'counts'=>$counts,'items'=>$rows,'total'=>$total,'page'=>$page,'pages'=>max(1,ceil($total/50)),'queue'=>$queue);
     }
     private static function campaign_action($r){
@@ -225,11 +324,19 @@ trait SMS_Data {
         global $wpdb;if($m['expires_at']<=Support::now())return 'مهلت ارسال گذشته است.';
         if($wpdb->get_var($wpdb->prepare('SELECT id FROM '.Support::table('sms_optouts').' WHERE phone=%s',$m['recipient'])))return 'شماره در فهرست عدم ارسال است.';
         if(!empty($m['template_id'])&&($m['source']??'')==='auto'){$t=self::template($m['template_id']);if(!$t['active']||$t['event']==='manual')return 'قالب خودکار غیرفعال شده است.';}
-        if(!empty($m['user_id'])){$p=Support::profile($m['user_id']);if(!$p||!empty($p['deleted_at'])||!$p['active'])return 'حساب گیرنده غیرفعال یا حذف شده است.';$phone=Support::phone($p['mobile'],true);if(is_wp_error($phone)||$phone!==$m['recipient'])return 'شماره پرونده تغییر کرده؛ پیش‌نمایش تازه بگیرید.';}
+        $ctx=json_decode($m['context_json']??'{}',true)?:array();
+        if(!empty($m['user_id'])){
+            $p=Support::profile($m['user_id']);if(!$p||!empty($p['deleted_at'])||!$p['active'])return 'حساب گیرنده غیرفعال یا حذف شده است.';
+            $field=($ctx['student_phone']??'')==='secondary'?'extra_phone':'mobile';
+            $phone=Support::phone($p[$field]??'',true);
+            if(is_wp_error($phone)||$phone!==$m['recipient'])return 'شماره پرونده تغییر کرده؛ پیش‌نمایش تازه بگیرید.';
+        }
+        if(!empty($ctx['term_id'])&&!self::term_students($ctx['term_id'],$m['student_id']))return 'زبان‌آموز دیگر ثبت‌نام فعال در این ترم ندارد.';
         if(!empty($m['enrollment_id'])){
-            $ctx=json_decode($m['context_json'],true)?:array();$rows=self::contexts(array('enrollment_id'=>$m['enrollment_id']));if(!$rows)return 'ثبت‌نام، کلاس یا ترم دیگر فعال نیست.';$c=$rows[0];
+            $rows=self::contexts(array('enrollment_id'=>$m['enrollment_id']));if(!$rows)return 'ثبت‌نام، کلاس یا ترم دیگر فعال نیست.';$c=$rows[0];
             if((int)$m['user_id']!==(int)$m['student_id']){$linked=$wpdb->get_var($wpdb->prepare('SELECT id FROM '.Support::table('family_links').' WHERE student_id=%d AND family_id=%d',$m['student_id'],$m['user_id']));if(!$linked)return 'ارتباط خانواده با زبان‌آموز حذف شده است.';}
             if(($ctx['purpose']??'')==='debt'){if((int)$c['balance']<=0)return 'شهریه تسویه شده است.';if((int)$c['balance']!==(int)$ctx['balance'])return 'ماندهٔ شهریه تغییر کرده؛ پیش‌نمایش تازه لازم است.';}
+            if(!empty($ctx['fees'])&&array_intersect_key(self::fee_values($c),$ctx['fees'])!==$ctx['fees'])return 'ریز هزینه یا پرداخت تغییر کرده؛ پیش‌نمایش تازه لازم است.';
             if(in_array($ctx['purpose']??'',array('schedule','enrollment'),true)&&($ctx['schedule_signature']??'')!==self::schedule_signature($c))return 'برنامه کلاس تغییر کرده؛ پیش‌نمایش تازه لازم است.';
             if(!empty($ctx['extra']['payment_id'])){$valid=$wpdb->get_var($wpdb->prepare('SELECT id FROM '.Support::table('payments')." WHERE id=%d AND status='success' AND voided_at IS NULL",$ctx['extra']['payment_id']));if(!$valid)return 'پرداخت باطل شده است.';}
             if(!empty($ctx['extra']['attendance_session_id'])){$state=$wpdb->get_var($wpdb->prepare('SELECT status FROM '.Support::table('attendance').' WHERE session_id=%d AND enrollment_id=%d',$ctx['extra']['attendance_session_id'],$m['enrollment_id']));if($state!==($ctx['extra']['attendance_raw']??''))return 'وضعیت حضور و غیاب اصلاح شده است.';$day=$wpdb->get_var($wpdb->prepare('SELECT session_date FROM '.Support::table('attendance_sessions').' WHERE id=%d',$ctx['extra']['attendance_session_id']));if(self::date_label($day)!==($ctx['extra']['session_date']??''))return 'تاریخ جلسه اصلاح شده است.';}
@@ -251,11 +358,12 @@ trait SMS_Data {
     private static function auto_message($t,$c,$key,$extra=array(),$expires=null){
         $now=Support::now();$expires=$expires?:gmdate('Y-m-d H:i:s',time()+self::settings()['expire_hours']*3600);$key=hash('sha256','auto:'.$t['id'].':'.$key);
         $campaign=self::new_campaign($t['name'],$t['id'],$key,'auto','queued',$now,$expires);
-        $destinations=self::destinations($c,$t['audience']);
+        $destinations=self::destinations($c,$t['audience'],$t['student_phones']);
         if(!$destinations)$destinations[]=array('user_id'=>0,'mobile'=>'','name'=>trim($c['first_name'].' '.$c['last_name']).' (خانوادهٔ مرتبط موجود نیست)');
         foreach($destinations as$d){try{$m=self::make_message($c,$d,$t,$extra);self::add_message($campaign,$m,$key.':'.$c['enrollment_id'].':'.$m['recipient'],$now,$expires);}catch(Problem $e){
-            $message_key=hash('sha256',$key.':'.$c['enrollment_id'].':invalid:'.$d['user_id']);
-            if(self::add_message($campaign,array('template_id'=>$t['id'],'user_id'=>$d['user_id'],'student_id'=>$c['student_id'],'enrollment_id'=>$c['enrollment_id'],'recipient'=>'','recipient_name'=>$d['name'],'content'=>'پیش از ارسال متوقف شد: '.$e->getMessage(),'params'=>'[]','mode'=>$t['mode'],'context_json'=>'{}'),$message_key,$now,$expires)){
+            $slot=$d['student_phone']??'';
+            $message_key=hash('sha256',$key.':'.$c['enrollment_id'].':invalid:'.$d['user_id'].($slot==='secondary'?':secondary':''));
+            if(self::add_message($campaign,array('template_id'=>$t['id'],'user_id'=>$d['user_id'],'student_id'=>$c['student_id'],'enrollment_id'=>$c['enrollment_id'],'recipient'=>'','recipient_name'=>$d['name'],'content'=>'پیش از ارسال متوقف شد: '.$e->getMessage(),'params'=>'[]','mode'=>$t['mode'],'context_json'=>wp_json_encode(array('student_phone'=>$slot))),$message_key,$now,$expires)){
                 global $wpdb;$message_id=$wpdb->insert_id;self::message_update($message_id,array('status'=>'skipped','error_message'=>$e->getMessage()));
             }
             update_option('nasr_sms_last_error',$e->getMessage(),false);
