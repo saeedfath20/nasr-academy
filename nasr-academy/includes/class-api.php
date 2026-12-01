@@ -33,6 +33,7 @@ final class API {
             '/attendance'=>array('GET'=>'attendance','POST'=>'save_attendance'),
             '/people'=>array('GET'=>'people','POST'=>'save_person'),
             '/people/(?P<id>\d+)'=>array('GET'=>'person','POST'=>'save_person'),
+            '/people/(?P<id>\d+)/staff-access'=>array('POST'=>'teacher_staff_access'),
             '/secretary-access'=>array('POST'=>'grant_secretary'),
             '/secretary-access/(?P<id>\d+)/revoke'=>array('POST'=>'revoke_secretary'),
             '/directory'=>array('GET'=>'directory'),
@@ -264,16 +265,63 @@ final class API {
         }
         return array('role'=>$role,'available_roles'=>Support::available_roles(),'name'=>$u->display_name,'student_code'=>$p['student_code'] ?? null,'student_access'=>$student_access,'settings'=>$settings,'stats'=>$stats,'children'=>$children,'version'=>NASR_ACADEMY_VERSION,'user_id'=>get_current_user_id(),'can_create_manager'=>current_user_can('manage_options'),'sync_protocol'=>1);
     }
+    private static function save_staff_access($person,$changes) {
+        global $wpdb;
+        if (!$changes) { return; }
+        Support::checked($wpdb->update(Support::table('people'),$changes+array('updated_at'=>Support::now()),array('id'=>$person['id'])));
+        foreach ($changes as $field=>$enabled) {
+            Support::audit($field.($enabled?'_granted':'_revoked'),'person',$person['id'],
+                array('user_id'=>(int)$person['user_id'],'kind'=>$person['kind']));
+        }
+    }
+    private static function manager_password_is_distinct($password,$national,$login) {
+        return $password!==$login && ($national==='' || Support::digits($password)!==$national);
+    }
+    private static function teacher_uses_initial_password($person,$user) {
+        $national=Support::digits($person['national_id'] ?? '');
+        return ($national!=='' && wp_check_password($national,$user->user_pass,$user->ID)) ||
+            ($user->user_login!==$national && wp_check_password($user->user_login,$user->user_pass,$user->ID));
+    }
+    private static function teacher_staff_access($r) {
+        self::manager_only();
+        $body=self::body($r);
+        $person=self::row('people',$r->get_url_params()['id']);
+        self::need($person['kind']==='teacher','این بخش برای دسترسی‌های حساب معلم است.',400);
+        $user=get_userdata((int)$person['user_id']);
+        self::need($user && !user_can($user,'manage_options') && user_can($user,'nasr_access'),'حساب معلم برای افزودن دسترسی معتبر نیست.',403);
+        $changes=array();
+        foreach (array('manager_access','secretary_access') as $field) {
+            if (!array_key_exists($field,$body)) { continue; }
+            if ($field==='manager_access') {
+                self::need(current_user_can('manage_options'),'تغییر دسترسی مدیر آموزشگاه فقط با مدیر اصلی وردپرس مجاز است.',403);
+            }
+            self::need(is_bool($body[$field]),'وضعیت دسترسی معتبر نیست.');
+            if ($body[$field] !== !empty($person[$field])) { $changes[$field]=(int)$body[$field]; }
+        }
+        if (in_array(1,$changes,true)) { self::need((int)$person['active']===1,'ابتدا حساب معلم را فعال کنید.',409); }
+        if (($changes['manager_access'] ?? 0)===1 && self::teacher_uses_initial_password($person,$user)) {
+            $password=$body['manager_password'] ?? '';
+            self::need(Support::password_valid($password) && self::manager_password_is_distinct($password,Support::digits($person['national_id'] ?? ''),$user->user_login),
+                'برای فعال‌کردن دسترسی مدیر، یک رمز تازهٔ دست‌کم ۱۰ نویسه‌ای و متفاوت با کد ملی و نام کاربری وارد کنید.');
+            self::$touched_user=(int)$user->ID;
+            wp_set_password($password,$user->ID);
+            $updated=get_userdata($user->ID);
+            self::need($updated && wp_check_password($password,$updated->user_pass,$updated->ID),'رمز تازه ذخیره نشد.',500);
+            \WP_Session_Tokens::get_instance($user->ID)->destroy_all();
+            Support::audit('password_changed','user',$user->ID,array('reason'=>'manager_access'));
+        }
+        self::save_staff_access($person,$changes);
+        return array('message'=>'دسترسی‌های معلم ذخیره شد.');
+    }
     private static function grant_secretary_person($person) {
-        global $wpdb;self::manager_only();
+        self::manager_only();
         self::need(in_array($person['kind'],array('teacher','student','secretary'),true),'دسترسی منشی فقط به حساب معلم، زبان‌آموز یا منشی اضافه می‌شود.');
         self::need(empty($person['deleted_at']) && (int)$person['active']===1,'ابتدا پروندهٔ این فرد را بازیابی یا فعال کنید.',409);
         $user=get_userdata((int)$person['user_id']);
         self::need($user && !user_can($user,'manage_options'),'حساب این فرد برای تعریف منشی معتبر نیست.',403);
         $already=!empty($person['secretary_access']);
         if (!$already) {
-            Support::checked($wpdb->update(Support::table('people'),array('secretary_access'=>1,'updated_at'=>Support::now()),array('id'=>$person['id'])));
-            Support::audit('secretary_access_granted','person',$person['id'],array('user_id'=>(int)$person['user_id'],'kind'=>$person['kind']));
+            self::save_staff_access($person,array('secretary_access'=>1));
         }
         return array('id'=>(int)$person['id'],'kind'=>$person['kind'],'reused_person'=>true,'message'=>$already?'این فرد از قبل دسترسی منشی دارد.':'دسترسی منشی به همان حساب اضافه شد؛ نام کاربری و رمز عبور قبلی حفظ شدند.');
     }
@@ -287,12 +335,11 @@ final class API {
         return self::grant_secretary_person($person);
     }
     private static function revoke_secretary($r) {
-        global $wpdb;self::manager_only();$b=self::body($r);
+        self::manager_only();$b=self::body($r);
         self::need(($b['confirm'] ?? false)===true,'ابتدا لغو دسترسی را تأیید کنید.');
         $person=self::row('people',$r['id']);
         self::need(!empty($person['secretary_access']),'این فرد دسترسی منشی ندارد.',409);
-        Support::checked($wpdb->update(Support::table('people'),array('secretary_access'=>0,'updated_at'=>Support::now()),array('id'=>$person['id'])));
-        Support::audit('secretary_access_revoked','person',$person['id'],array('user_id'=>(int)$person['user_id'],'kind'=>$person['kind']));
+        self::save_staff_access($person,array('secretary_access'=>0));
         \WP_Session_Tokens::get_instance((int)$person['user_id'])->destroy_all();
         return array('message'=>'دسترسی منشی لغو شد؛ سایر نقش‌های این فرد حفظ شدند.');
     }
@@ -300,12 +347,13 @@ final class API {
         global $wpdb; self::admin();
         $where = 'p.deleted_at IS NULL';
         if (!Support::manager()) { $where.=" AND p.kind IN ('student','teacher','family')"; }
-        if ($r['kind']==='manager') { self::manager_only(); }
-        if ($r['kind']==='secretary') {
+        if ($r['kind']==='manager') {
+            self::manager_only();$where.=" AND (p.kind='manager' OR (p.kind='teacher' AND p.manager_access=1))";
+        } elseif ($r['kind']==='secretary') {
             self::manager_only();$where.=' AND p.secretary_access=1';
         } elseif ($r['kind']==='student') {
             $where .= " AND (p.kind='student' OR (p.kind='teacher' AND p.student_code IS NOT NULL))";
-        } elseif (in_array($r['kind'],array('teacher','family','manager'),true)) {
+        } elseif (in_array($r['kind'],array('teacher','family'),true)) {
             $where .= $wpdb->prepare(' AND p.kind=%s',$r['kind']);
         }
         if ($r['active'] !== null && $r['active'] !== '') { $where .= $wpdb->prepare(' AND p.active=%d',(int)$r['active'] === 1 ? 1 : 0); }
@@ -373,6 +421,9 @@ final class API {
         self::need($u,'حساب وردپرس این شخص حذف شده است.',404);
         $p['username'] = $u->user_login; $p['email'] = $u->user_email;
         $p['can_edit']=self::person_editable($p,$u);
+        if ($p['kind']==='teacher' && empty($p['manager_access']) && current_user_can('manage_options')) {
+            $p['manager_password_required']=self::teacher_uses_initial_password($p,$u);
+        }
 
         $p['student_ids'] = array_map('intval',$wpdb->get_col($wpdb->prepare('SELECT l.student_id FROM '.Support::table('family_links').' l JOIN '.Support::table('people').' child ON child.user_id=l.student_id WHERE l.family_id=%d AND child.deleted_at IS NULL',$p['user_id'])));
         return $p;
@@ -380,7 +431,9 @@ final class API {
     private static function person_editable($person,$user) {
         $own=(int)$person['user_id']===get_current_user_id();
         if (!$user || !empty($person['deleted_at']) || (user_can($user,'manage_options') && !$own)) { return false; }
-        if ($person['kind']==='manager') { return current_user_can('manage_options') || ($own && Support::manager()); }
+        if ($person['kind']==='manager' || !empty($person['manager_access'])) {
+            return current_user_can('manage_options') || ($own && Support::manager());
+        }
         return $person['kind']!=='secretary' || Support::manager();
     }
     private static function trash($r) {
@@ -404,7 +457,8 @@ final class API {
         if ($restore) { self::need(!empty($row['deleted_at']),'این مورد حذف نشده است.',409); }
         if ($entity==='people') {
             $u=get_userdata($row['user_id']);
-            self::need(in_array($row['kind'],array('student','teacher'),true),'فقط زبان‌آموز و معلم از این بخش حذف یا بازیابی می‌شوند.',403);
+            self::need(in_array($row['kind'],array('student','teacher'),true) && empty($row['manager_access']),
+                'فقط پروندهٔ زبان‌آموز و معلم بدون دسترسی مدیر از این بخش حذف یا بازیابی می‌شود.',403);
             self::need($u && !user_can($u,'manage_options') && (int)$row['user_id']!==get_current_user_id(),'حساب مدیر اصلی یا حساب خودتان قابل حذف نیست.',403);
             if (!$restore && $row['kind']==='teacher') {
                 self::need(!(int)$wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM '.Support::table('classes').' WHERE teacher_id=%d AND deleted_at IS NULL',$row['user_id'])),'این معلم کلاس دارد؛ ابتدا معلم کلاس‌ها را تغییر دهید یا کلاس‌ها را حذف کنید.',409);
@@ -434,7 +488,7 @@ final class API {
         $params=$r->get_url_params();
         $id=absint($params['id'] ?? 0);
         self::need(!isset($params['id']) || $id>0,'پرونده پیدا نشد.',404);
-        self::need(!array_key_exists('secretary_access',$b),'دسترسی منشی را از بخش منشی‌ها تغییر دهید.',403);
+        self::need(!array_key_exists('secretary_access',$b) && !array_key_exists('manager_access',$b),'دسترسی مدیر یا منشی را از بخش دسترسی‌ها تغییر دهید.',403);
         $old = $id ? self::row('people',$id) : null;
         $kind = $old ? $old['kind'] : self::text($b,'kind',true);
         self::need(in_array($kind,array('teacher','student','family','manager','secretary'),true),'نقش معتبر نیست.');
@@ -551,9 +605,16 @@ final class API {
         // حساب‌های تازه با یک شناسهٔ ثابت و قابل تحویل ساخته می‌شوند: هر دو
         // نام کاربری و رمز اولیه، کد ملی هستند. این قاعده در سمت سرور enforce
         // می‌شود تا ارسال مقدار متفاوت از فرم هم نتواند آن را دور بزند.
-        $password = $is_new || $sync_credentials ? $national : ($b['password'] ?? '');
+        $has_manager_access=!empty($old['manager_access']);
+        $password = $is_new || ($sync_credentials && !$has_manager_access) ? $national : ($b['password'] ?? '');
+        if ($has_manager_access && $national_changed && $password==='') {
+            self::need(!wp_check_password($national,$u->user_pass,$u->ID),'رمز حساب مدیر باید با کد ملی جدید متفاوت باشد.');
+        }
         if (!$old || $password !== '') {
             self::need(Support::password_valid($password),'رمز عبور باید ۱۰ تا ۲۰۰ نویسه و بدون فاصله در ابتدا و انتها باشد.');
+            if ($has_manager_access) {
+                self::need(self::manager_password_is_distinct($password,$national,$u->user_login),'رمز حساب مدیر باید با کد ملی و نام کاربری متفاوت باشد.');
+            }
             $user['user_pass'] = $password;
         }
         if ($old) { $user['ID'] = (int)$old['user_id']; }
@@ -598,7 +659,11 @@ final class API {
         if (!$data['active'] || $sync_credentials) { \WP_Session_Tokens::get_instance($uid)->destroy_all(); }
         clean_user_cache($uid);
         $account_label=$kind==='teacher'?'معلم':($kind==='secretary'?'منشی':'زبان‌آموز');
-        return array('id'=>$id,'student_code'=>$old['student_code'] ?? ($data['student_code'] ?? null),'message'=>$sync_credentials?'اطلاعات ذخیره شد؛ نام کاربری و رمز عبور '.$account_label.' با کد ملی جدید همگام شد.':'اطلاعات ذخیره شد.');
+        $message='اطلاعات ذخیره شد.';
+        if ($sync_credentials) {
+            $message=$has_manager_access?'اطلاعات ذخیره شد؛ نام کاربری با کد ملی همگام شد.':'اطلاعات ذخیره شد؛ نام کاربری و رمز عبور '.$account_label.' با کد ملی جدید همگام شد.';
+        }
+        return array('id'=>$id,'student_code'=>$old['student_code'] ?? ($data['student_code'] ?? null),'message'=>$message);
     }
     private static function next_student_code() {
         global $wpdb;
@@ -1083,6 +1148,10 @@ final class API {
         $current=$b['current'] ?? ''; $next=$b['next'] ?? '';
         self::need(is_string($current) && wp_check_password($current,$u->user_pass,$u->ID),'رمز فعلی درست نیست.');
         self::need(Support::password_valid($next),'رمز جدید باید ۱۰ تا ۲۰۰ نویسه و بدون فاصله در ابتدا و انتها باشد.');
+        $person=Support::profile($u->ID);
+        if (!empty($person['manager_access'])) {
+            self::need(self::manager_password_is_distinct($next,Support::digits($person['national_id'] ?? ''),$u->user_login),'رمز حساب مدیر باید با کد ملی و نام کاربری متفاوت باشد.');
+        }
         self::need(!isset($b['confirm']) || (is_string($b['confirm']) && hash_equals($next,$b['confirm'])),'رمز جدید و تکرار آن یکسان نیستند.');
         Support::audit('password_changed','user',$u->ID);
         wp_set_password($next,$u->ID); \WP_Session_Tokens::get_instance($u->ID)->destroy_all();

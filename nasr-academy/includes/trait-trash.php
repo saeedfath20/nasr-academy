@@ -38,7 +38,7 @@ trait Trash {
         $uid=$entity==='people'?(int)$row['user_id']:0;
         if ($uid) {
             $user=get_userdata($uid);
-            self::need(in_array($row['kind'],array('teacher','student'),true) && $uid!==get_current_user_id() && (!$user || !user_can($user,'manage_options')),'حذف این حساب مجاز نیست.',403);
+            self::need(in_array($row['kind'],array('teacher','student'),true) && empty($row['manager_access']) && $uid!==get_current_user_id() && (!$user || !user_can($user,'manage_options')),'حذف این حساب مجاز نیست.',403);
         }
         $records=array('people'=>$uid?array($row):array(),'terms'=>$entity==='terms'?array($row):array());
         $class_where=$entity==='classes'?'id='.(int)$row['id']:($entity==='terms'?'term_id='.(int)$row['id']:($uid?'teacher_id='.$uid:'1=0'));

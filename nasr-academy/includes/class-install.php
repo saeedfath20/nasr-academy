@@ -19,6 +19,7 @@ final class Install {
             'people' => "id bigint unsigned NOT NULL AUTO_INCREMENT,
 user_id bigint unsigned NOT NULL,
 kind varchar(20) NOT NULL,
+manager_access tinyint unsigned NOT NULL DEFAULT 0,
 secretary_access tinyint unsigned NOT NULL DEFAULT 0,
 student_code bigint unsigned DEFAULT NULL,
 national_id varchar(20) DEFAULT NULL,
@@ -241,7 +242,7 @@ KEY entity_id (entity,entity_id)",
         if (!$wpdb->get_var("SHOW COLUMNS FROM ".Support::table('classes')." LIKE 'class_days'")) {
             wp_die('افزودن روزهای هفتگی کلاس انجام نشد. مجوز تغییر ساختار پایگاه داده را بررسی کنید.');
         }
-        foreach (array('people'=>array('gender','first_name_en','last_name_en'),'terms'=>array('branch_id'),'classes'=>array('sessions_planned','sessions_held','late_minutes','hourly_rate'),'enrollments'=>array('snack_stationery_fee','private_fee','other_fee','finance_version','grade_result')) as $name=>$columns) {
+        foreach (array('people'=>array('gender','first_name_en','last_name_en','manager_access'),'terms'=>array('branch_id'),'classes'=>array('sessions_planned','sessions_held','late_minutes','hourly_rate'),'enrollments'=>array('snack_stationery_fee','private_fee','other_fee','finance_version','grade_result')) as $name=>$columns) {
             foreach ($columns as $column) {
                 if (!$wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM '.Support::table($name).' LIKE %s',$column))) {
                     wp_die('به‌روزرسانی ستون‌های سامانه نصر کامل نشد. مجوز تغییر ساختار پایگاه داده را بررسی کنید.');

@@ -124,8 +124,8 @@ final class Portal {
     public static function shortcode() { self::assets(); return self::markup(); }
     private static function role_choice_markup() {
         $s=Support::settings();$u=wp_get_current_user();$selected=Support::selected_role();
-        $labels=array('teacher'=>'معلم','student'=>'زبان‌آموز','secretary'=>'منشی','family'=>'خانواده');
-        $symbols=array('teacher'=>'م','student'=>'ز','secretary'=>'ن','family'=>'خ');
+        $labels=array('teacher'=>'معلم','student'=>'زبان‌آموز','manager'=>'مدیر آموزشگاه','secretary'=>'منشی','family'=>'خانواده');
+        $symbols=array('teacher'=>'م','student'=>'ز','manager'=>'د','secretary'=>'ن','family'=>'خ');
         $errors=array('invalid'=>'درخواست انتخاب نقش معتبر نیست.','expired'=>'مهلت انتخاب نقش تمام شد؛ دوباره انتخاب کنید.','session'=>'ذخیرهٔ نقش در نشست ورود انجام نشد؛ یک‌بار خارج شوید و دوباره وارد شوید.');
         $raw_error=$_GET['nasr_role_error'] ?? '';
         $error=is_scalar($raw_error) ? sanitize_key(wp_unslash((string)$raw_error)) : '';
