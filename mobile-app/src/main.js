@@ -47,6 +47,16 @@ if (Capacitor.isNativePlatform()) {
     biometricForget:async api=>secure.biometricRemove({key:key(api)}),
     openPayment:async value=>{const url=new URL(value);if(url.protocol!=='https:' || url.username || url.password)throw new Error('نشانی درگاه پرداخت معتبر نیست.');await Browser.open({url:url.href});}
   };
+  if(interfaceUpdater){
+    window.NasrNative.openReportPrint=async value=>{
+      const url=new URL(value);
+      if(url.origin!==new URL(window.NasrAppConfig.api).origin || url.protocol!=='https:' || url.username || url.password ||
+          url.searchParams.get('nasr_report_print')!=='1' || !/^#[a-f0-9]{64}$/.test(url.hash)){
+        throw new Error('نشانی چاپ کارنامه معتبر نیست.');
+      }
+      await Browser.open({url:url.href});
+    };
+  }
   let backgroundAt=0;
   const refresh=()=>window.dispatchEvent(new Event('nasr:resume'));
   await App.addListener('appStateChange',state=>{

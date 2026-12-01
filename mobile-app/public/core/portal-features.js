@@ -1,7 +1,64 @@
 /* Appearance, isolated printing and manager-only SMS center. */
+window.NasrReportCard = (function () {
+  'use strict';
+  const h=v=>String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const number=new Intl.NumberFormat('en-GB',{maximumFractionDigits:1});
+  const numEN=value=>number.format(Number(value)||0);
+  const date=new Intl.DateTimeFormat('en-GB',{year:'numeric',month:'short',day:'numeric',timeZone:'Asia/Tehran'});
+  const css=assets=>`
+    @font-face{font-family:NasrFont;src:url('${assets}nasr-font.woff') format('woff');font-display:swap}
+    .nasr-card-print {width:148mm;height:209.9mm;margin:0;}
+    .nasr-card-sheet {display:block;position:relative;width:100%;height:100%;break-inside:avoid;overflow:hidden;background:white;}
+    .nasr-card-background {display:block;width:100%;height:100%;}
+    .nasr-card-fill {position:absolute;background:white;color:#111;line-height:1.04;}
+    .nasr-card-field {height:2.16%;display:flex;align-items:center;font:700 9.5pt/1.04 Arial,NasrFont,Tahoma,sans-serif;}
+    .nasr-card-field bdi {display:block;width:100%;overflow-wrap:anywhere;}
+    .nasr-card-dots {border-bottom:.2mm dotted currentColor;}
+    .nasr-card-score {left:57.6%;width:20.55%;height:2.13%;font:700 9pt/1.1 Arial,sans-serif;text-align:right;font-variant-numeric:tabular-nums;}
+    .nasr-card-check {position:absolute;top:28.55%;width:2.15%;height:1.5%;display:grid;place-items:center;font:900 11pt/1 Arial,sans-serif;}
+    .nasr-card-total {left:34.2%;top:80.88%;width:32.5%;height:1.95%;text-align:center;font:700 10.5pt/1.12 Arial,sans-serif;}
+  `;
+  function prepare(doc){
+    if(!doc.querySelector('.nasr-card-background')?.naturalWidth)throw new Error('Report card template failed to load');
+    for(const field of doc.querySelectorAll('.nasr-card-field')){
+      const text=field.firstElementChild;
+      for(let size=9.5;text.scrollHeight>field.clientHeight && size>4;size-=0.5)text.style.fontSize=(size-0.5)+'pt';
+    }
+  }
+  function render({class:c,enrollment:e,preferences:p},assets){
+    const g=e.grades;
+    const updated=g.updated_at?new Date(g.updated_at.replace(' ','T')+'Z'):new Date();
+    const stamp=Number.isNaN(updated.getTime())?'Not set':date.format(updated);
+    const field=(label,value,left,top,width,dots=true)=>
+      `<div class="nasr-card-fill nasr-card-field ${dots?'nasr-card-dots':''}" style="left:${left}%;top:${top}%;width:${width}%" aria-label="${h(label)}"><bdi>${h(value || '')}</bdi></div>`;
+    const scores=[
+      ['Listening',g.listening,10,48.26],['Speaking',g.speaking,10,52.15],
+      ['Reading',g.reading,10,55.82],['Writing',g.writing,10,59.69],
+      ['Class Total',g.classwork,40,63.78],['Midterm Exam',g.midterm,c.mid_max,67.75],
+      ['Final Exam',g.final_exam,c.final_max,71.69]
+    ];
+    const result={pass:{left:45.7,label:'Pass'},conditional:{left:62.6,label:'Con.'},fail:{left:79.1,label:'Fail'}}[g.result];
+    const {print_report_supervisor:supervisor,print_report_manager:manager}=p;
+    return `<article class="nasr-card-sheet">
+      <img class="nasr-card-background" src="${h(assets+'nasr-report-card-a5.png')}" alt="NASR A5 report card">
+      ${field("Student's Name",[e.first_name_en,e.last_name_en].filter(Boolean).join(' ')||`${e.first_name} ${e.last_name}`,43.12,21.50,38.5)}
+      ${field('Date',stamp,29.84,24.94,23.5)}
+      ${field('Level',c.name,30.55,31.82,49)}
+      ${field('Teacher',c.teacher_name_en||c.teacher_name,33.48,35.27,46.6)}
+      ${result?`<span class="nasr-card-check" style="left:${result.left}%" aria-label="${result.label}">✓</span>`:''}
+      ${scores.map(([label,mark,max,top])=>`<div class="nasr-card-fill nasr-card-score" style="top:${top}%" aria-label="${label}">${mark==null?'':h(numEN(mark))}<i> / ${h(numEN(max))}</i></div>`).join('')}
+      <div class="nasr-card-fill nasr-card-total" aria-label="Total Grade">${g.total==null?'':h(numEN(g.total))+' / '+h(numEN(g.total_max))}</div>
+      ${field('Supervisor',supervisor,18.16,87.70,38.9,false)}
+      ${field('Manager',manager,63.06,87.70,21.5,false)}
+    </article>`;
+  }
+  return {css,render,prepare};
+})();
+
 window.NasrFeatures = function (A) {
   'use strict';
   const {root,S,C,h,num,money,date,dateInput,today,field,select,check,button,link,sectionHead,empty,pager,api,toast,modal,closeModal,formData,render,reportTable,reportSummary,reportMetadata,comprehensiveClassReport,teacherPayReport,studentGradesReport,englishName,fullName,isManager,academicReports,financialReports} = A;
+  const reportCard=window.NasrReportCard;
   const pref=()=>S.boot.settings.preferences;
   const reportNames=()=>Object.fromEntries([...academicReports,...financialReports,['class_roster','فهرست داخل کلاس']]);
   const labelMap={font_size:'اندازهٔ متن اصلی',small_font_size:'اندازهٔ متن راهنما',heading_size:'اندازهٔ عنوان‌ها',menu_font_size:'اندازهٔ منو',table_font_size:'اندازهٔ متن جدول',line_height:'فاصلهٔ خط‌ها',color_primary:'رنگ اصلی و دکمه‌ها',color_sidebar:'رنگ پس‌زمینهٔ منو',color_background:'رنگ زمینهٔ صفحه',color_text:'رنگ متن',color_accent:'رنگ تأکید',color_border:'رنگ خطوط'};
@@ -9,7 +66,7 @@ window.NasrFeatures = function (A) {
   function preferences(){
     const p=pref(),catalog=S.boot.settings.print_catalog || {};
     return `<div class="nasr-settings-group"><h3>فونت و ظاهر</h3><div class="nasr-form-grid">${select('خانوادهٔ فونت','pref_font_family',p.font_family,[['NasrFont','فونت فارسی نصر'],['Tahoma','Tahoma'],['Arial','Arial']])}${select('وزن متن','pref_font_weight',p.font_weight,[['400','معمولی'],['500','متوسط'],['700','ضخیم']])}${['font_size','small_font_size','heading_size','menu_font_size','table_font_size','line_height'].map(k=>field(labelMap[k],'pref_'+k,p[k],{mode:'decimal',dir:'ltr',help:k==='line_height'?'بین ۱٫۲ و ۲٫۵':'بر حسب پیکسل'})).join('')}${select('فاصلهٔ ردیف‌ها','pref_density',p.density,[['normal','معمولی'],['compact','فشرده']])}${colors.map(k=>field(labelMap[k],'pref_'+k,p[k],{type:'color'})).join('')}</div></div>
-    <div class="nasr-settings-group"><h3>چاپ و PDF</h3><div class="nasr-form-grid">${select('اندازهٔ کاغذ','pref_print_paper',p.print_paper,[['A4','A4'],['A5','A5'],['Letter','Letter']])}${select('جهت صفحه','pref_print_orientation',p.print_orientation,[['landscape','افقی'],['portrait','عمودی']])}${field('حاشیهٔ کاغذ (میلی‌متر)','pref_print_margin',p.print_margin,{mode:'numeric',dir:'ltr'})}${field('اندازهٔ فونت چاپ (پیکسل)','pref_print_font_size',p.print_font_size,{mode:'numeric',dir:'ltr'})}${field('فاصلهٔ داخل سلول (پیکسل)','pref_print_padding',p.print_padding,{mode:'numeric',dir:'ltr'})}${[['print_academy','نام آموزشگاه'],['print_context','مشخصات شعبه، ترم و کلاس'],['print_date','تاریخ تهیهٔ گزارش'],['print_summary','جمع‌ها و خلاصهٔ گزارش'],['print_notes','توضیحات گزارش و کلاس'],['print_zebra','زمینهٔ یک‌درمیان ردیف‌ها']].map(([k,label])=>check(label,'pref_'+k,p[k])).join('')}${field('متن دلخواه پایین گزارش','pref_print_footer',p.print_footer,{wide:true,maxlength:300,help:'خالی بگذارید تا پاورقی چاپ نشود.'})}</div>
+    <div class="nasr-settings-group"><h3>چاپ و PDF</h3><div class="nasr-form-grid">${select('اندازهٔ کاغذ','pref_print_paper',p.print_paper,[['A4','A4'],['A5','A5'],['Letter','Letter']])}${select('جهت صفحه','pref_print_orientation',p.print_orientation,[['landscape','افقی'],['portrait','عمودی']])}${field('حاشیهٔ کاغذ (میلی‌متر)','pref_print_margin',p.print_margin,{mode:'numeric',dir:'ltr'})}${field('اندازهٔ فونت چاپ (پیکسل)','pref_print_font_size',p.print_font_size,{mode:'numeric',dir:'ltr'})}${field('فاصلهٔ داخل سلول (پیکسل)','pref_print_padding',p.print_padding,{mode:'numeric',dir:'ltr'})}${[['print_academy','نام آموزشگاه'],['print_context','مشخصات شعبه، ترم و کلاس'],['print_date','تاریخ تهیهٔ گزارش'],['print_summary','جمع‌ها و خلاصهٔ گزارش'],['print_notes','توضیحات گزارش و کلاس'],['print_zebra','زمینهٔ یک‌درمیان ردیف‌ها']].map(([k,label])=>check(label,'pref_'+k,p[k])).join('')}${field('متن دلخواه پایین گزارش','pref_print_footer',p.print_footer,{wide:true,maxlength:300,help:'خالی بگذارید تا پاورقی چاپ نشود.'})}${field('نام سرپرست در کارنامه','pref_print_report_supervisor',p.print_report_supervisor,{maxlength:100})}${field('نام مدیر در کارنامه','pref_print_report_manager',p.print_report_manager,{maxlength:100})}</div>
     <div class="nasr-print-catalog">${Object.entries(catalog).map(([type,columns])=>`<details><summary>${h(reportNames()[type] || type)}</summary><div class="nasr-check-grid">${Object.entries(columns).map(([key,label])=>`<label class="nasr-check"><input type="checkbox" data-print-type="${h(type)}" value="${h(key)}" ${(p.print_columns[type] || Object.keys(columns)).includes(key)?'checked':''}>${h(label)}</label>`).join('')}</div></details>`).join('')}</div></div>`;
   }
   function readPreferences(form){
@@ -37,12 +94,15 @@ window.NasrFeatures = function (A) {
   let printing=false;
   function printDocument(title,html,context='',notes='',options={}){
     if(printing){toast('پنجرهٔ چاپ قبلی را ببندید.');return;}
-    const p={...pref(),...(options.attendance?{print_paper:'A4',print_orientation:'landscape',print_margin:8}:{})},iframe=document.createElement('iframe');iframe.id='nasr-isolated-print';iframe.title='پیش‌نمایش چاپ';iframe.setAttribute('aria-hidden','true');iframe.style.cssText='position:fixed;left:-10000px;top:0;width:1100px;height:800px;border:0';
+    const page=options.reportCard
+      ? {print_paper:'A5',print_orientation:'portrait',print_margin:0,print_academy:false,print_date:false}
+      : options.attendance ? {print_paper:'A4',print_orientation:'landscape',print_margin:8} : {};
+    const p={...pref(),...page},iframe=document.createElement('iframe');iframe.id='nasr-isolated-print';iframe.title='پیش‌نمایش چاپ';iframe.setAttribute('aria-hidden','true');iframe.style.cssText='position:fixed;left:-10000px;top:0;width:1100px;height:800px;border:0';
     const css=`@font-face{font-family:NasrFont;src:url('${C.assets}nasr-font.woff') format('woff');font-display:swap}*{box-sizing:border-box}body{direction:${options.english?'ltr':'rtl'};margin:0;font-family:${p.font_family},Tahoma,Arial,sans-serif;font-size:${p.print_font_size}px;line-height:1.7;color:#111}h1{font-size:1.65em;margin:0 0 8px}h2,h3{font-size:1.25em;margin:12px 0 6px}p{margin:6px 0;white-space:pre-wrap}small{font-size:.9em}table{width:100%;border-collapse:collapse;table-layout:auto}th,td{border:1px solid #aaa;padding:${p.print_padding}px;text-align:right;overflow-wrap:anywhere;white-space:normal}th{background:#edf0f4}thead{display:table-header-group}tfoot{display:table-row-group;font-weight:900;background:#edf0f4}.nasr-student-grade-term h4{margin:16px 0 6px;font-size:14px;break-after:avoid}.nasr-student-grade-branch{margin-bottom:8px}.nasr-student-grade-table{font-family:Arial,Tahoma,sans-serif;font-size:9px;line-height:1.4}.nasr-student-grade-table th,.nasr-student-grade-table td{text-align:left;padding:3px}.nasr-student-grade-table [data-col=feedback]{white-space:pre-wrap}.nasr-annual-table{font-size:9px;line-height:1.4}.nasr-annual-table th,.nasr-annual-table td{padding:3px 2px}.nasr-annual-table small{display:block}.nasr-annual-table [data-col=term_name]{font-weight:800}.nasr-payroll-report{line-height:1.45}.nasr-payroll-adjustment-report th,.nasr-payroll-adjustment-report td,.nasr-payroll-settlement th,.nasr-payroll-settlement td{padding:3px;font-size:11px}.nasr-payroll-report h3{font-size:1.4em}.nasr-payroll-report h4{margin:12px 0 5px;break-after:avoid}.nasr-payroll-class-table{table-layout:fixed;font-size:max(9px,.82em)}.nasr-payroll-class-table th,.nasr-payroll-class-table td{padding:3px 2px}.nasr-payroll-class-table [data-col=class_name]{font-weight:800}.nasr-payroll-settlement{break-inside:avoid;margin-top:20px}.nasr-payroll-final{font-size:1.15em;font-weight:900;background:#e8f0ec}.nasr-payroll-adjustment-report .nasr-report-table{min-width:0}.nasr-payroll-report .error{border:1px solid #b00020;padding:8px;margin-top:10px}.nasr-teacher-classes-table td[data-col=class_name]{font-size:calc(1em + 2px);font-weight:900}.nasr-attendance-table{direction:ltr}.nasr-attendance-table th,.nasr-attendance-table td{text-align:left}.nasr-report-metadata{display:flex;flex-wrap:wrap;gap:8px 20px;margin:12px 0}.nasr-report-metadata>div{min-width:120px}.nasr-report-metadata span{display:block;color:#555}.nasr-report-metadata strong{display:block}tr{break-inside:avoid}td[dir=ltr]{text-align:left}button,a{font:inherit;color:inherit;text-decoration:none}button{border:0;background:none}footer{margin-top:14px;border-top:1px solid #aaa;padding-top:6px}.nasr-report-summary,.nasr-grade-grid,.nasr-finance-overview{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.nasr-report-summary>div,.nasr-grade,.nasr-finance-overview>div{border:1px solid #ccc;padding:8px;min-width:100px}.nasr-grade strong,.nasr-finance-overview strong,.nasr-report-summary strong{display:block}.nasr-block{display:block}.nasr-report-print-title{display:none}.nasr-muted{color:#444}.nasr-feedback{border:1px solid #ddd;padding:8px}.nasr-grade small{font-weight:normal}.nasr-table-wrap{overflow:visible}.nasr-comprehensive-report{border:1.5px solid #111;padding:8px;line-height:1.45}.nasr-comprehensive-report h2{text-align:center;font-size:1.35em;margin:0 0 8px}.nasr-comprehensive-head{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin-bottom:8px}.nasr-comprehensive-head>div{display:flex;gap:5px;align-items:baseline}.nasr-comprehensive-head b{white-space:nowrap}.nasr-comprehensive-fees{flex-wrap:wrap}.nasr-comprehensive-fees i{font-style:normal}.nasr-comprehensive-dates{grid-column:1/-1;display:grid!important;grid-template-columns:repeat(3,1fr);gap:12px;border-top:1px solid #111;padding-top:5px}.nasr-comprehensive-table{table-layout:fixed;font-size:max(8px,0.78em);line-height:1.35}.nasr-comprehensive-table th,.nasr-comprehensive-table td{border-color:#111;text-align:center;padding:3px 2px;overflow-wrap:anywhere}.nasr-comprehensive-table th{background:#fff;font-weight:700}.nasr-comprehensive-table :is(th,td):is([data-col=student_name],[data-col=mobile]){font-weight:900}.nasr-comprehensive-table td[data-col=student_name]{text-align:right}.nasr-comprehensive-table td:is([data-col=student_name],[data-col=mobile]){font-size:calc(1em + 2px)}.nasr-comprehensive-class-name strong{font-size:1.35em;font-weight:900;overflow-wrap:anywhere}.nasr-comprehensive-report h2{font-size:1.55em;font-weight:900}.nasr-comprehensive-table [data-col=row_number]{width:3%}.nasr-comprehensive-table [data-col=student_code]{width:7%}.nasr-comprehensive-table [data-col=student_name]{width:20%}.nasr-comprehensive-table [data-col=mobile]{width:14%}.nasr-comprehensive-table [data-col=tuition_amount]{width:7%}.nasr-comprehensive-table [data-col=payment_dates]{width:6%}.nasr-comprehensive-table [data-col=payment_receipt_method]{width:11%}.nasr-comprehensive-table [data-col=book_copy_amount]{width:10%}.nasr-comprehensive-table [data-col=previous_debt]{width:7%}.nasr-comprehensive-table [data-col=snack_stationery_fee]{width:15%}.nasr-comprehensive-blank td{height:29px}${p.print_zebra?'tbody tr:nth-child(even){background:#f3f4f6}':''}.nasr-attendance-sheet{table-layout:fixed;width:100%;font-family:Arial,Tahoma,sans-serif;font-size:9px;line-height:1.25}.nasr-attendance-sheet th,.nasr-attendance-sheet td{text-align:center;padding:3px 1px;white-space:normal;overflow-wrap:normal;border-color:#555;height:24px}.nasr-attendance-sheet [data-col=english_name]{width:24%;text-align:left;font-size:11px;overflow-wrap:anywhere;padding:3px 5px}.nasr-english-report{direction:ltr;text-align:left;font-family:Arial,Tahoma,sans-serif}.nasr-english-report .nasr-section-head{display:block}.nasr-english-report .nasr-section-head button{display:none}.nasr-english-report .nasr-report-metadata{font-size:12px}.nasr-payment-receipt{max-width:700px;margin:0 auto}.nasr-payment-receipt h2,.nasr-payment-receipt h3{text-align:center}.nasr-payment-receipt th{width:32%}.nasr-payment-receipt .error{border:2px solid #b00020;padding:10px;color:#900}.nasr-receipt-amount{font-size:18px;border:1px solid #ccc;padding:14px;margin:12px 0}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}@page{size:${p.print_paper} ${p.print_orientation};margin:${p.print_margin}mm}`;
     const standard=options.embeddedTitle?'':`<h1>${h(title)}</h1>${p.print_context&&context?`<p>${h(context)}</p>`:''}`;
-    iframe.srcdoc=`<!doctype html><html lang="${options.english?'en':'fa'}" dir="${options.english?'ltr':'rtl'}"><head><meta charset="utf-8"><title>${h(title)}</title><style>${css}</style></head><body class="${h(options.className || '')}">${p.print_academy&&!options.receipt?`<h2>${h(S.boot.settings.academy_name)}</h2>`:''}${standard}${p.print_date?`<p>${options.english?'Report date: '+h(new Intl.DateTimeFormat('en-GB',{year:'numeric',month:'short',day:'numeric'}).format(new Date())):'تاریخ گزارش: '+h(date(today()))}</p>`:''}${html}${p.print_notes&&notes?`<p>${h(notes)}</p>`:''}${p.print_footer&&!options.english?`<footer>${h(p.print_footer)}</footer>`:''}</body></html>`;
+    iframe.srcdoc=`<!doctype html><html lang="${options.english?'en':'fa'}" dir="${options.english?'ltr':'rtl'}"><head><meta charset="utf-8"><title>${h(title)}</title><style>${css}${options.reportCard?reportCard.css(C.assets):''}</style></head><body class="${h(options.className || '')}">${p.print_academy&&!options.receipt?`<h2>${h(S.boot.settings.academy_name)}</h2>`:''}${standard}${p.print_date?`<p>${options.english?'Report date: '+h(new Intl.DateTimeFormat('en-GB',{year:'numeric',month:'short',day:'numeric'}).format(new Date())):'تاریخ گزارش: '+h(date(today()))}</p>`:''}${html}${p.print_notes&&notes?`<p>${h(notes)}</p>`:''}${p.print_footer&&!options.english?`<footer>${h(p.print_footer)}</footer>`:''}</body></html>`;
     printing=true;const cleanup=()=>{printing=false;iframe.remove();};
-    iframe.onload=async()=>{try{await iframe.contentDocument.fonts.ready;iframe.contentWindow.addEventListener('afterprint',cleanup,{once:true});iframe.contentWindow.focus();iframe.contentWindow.print();}catch(e){cleanup();toast('پنجرهٔ چاپ باز نشد؛ دوباره تلاش کنید.',true);}};
+    iframe.onload=async()=>{try{await iframe.contentDocument.fonts.ready;if(options.reportCard)reportCard.prepare(iframe.contentDocument);iframe.contentWindow.addEventListener('afterprint',cleanup,{once:true});iframe.contentWindow.focus();iframe.contentWindow.print();}catch(e){cleanup();toast('پنجرهٔ چاپ باز نشد؛ دوباره تلاش کنید.',true);}};
     document.body.append(iframe);setTimeout(()=>{if(iframe.isConnected)cleanup();},300000);
   }
   function printTable(data,rows,type,context=''){
@@ -64,10 +124,20 @@ window.NasrFeatures = function (A) {
     const rows=enrollments.map(e=>({...e,...e.grades,student_name:fullName(e),english_name:englishName(e),status:+e.active?'فعال':'انصراف / بایگانی'}));
     printTable({title:'فهرست زبان‌آموزان کلاس',columns,note:c.notes},rows,'class_roster',`${c.name} · ${c.term_name} · ${c.branch_name || ''} · ${c.schedule || ''}`);
   }
-  function printIndividual(id){
-    const source=root.querySelector(`[data-report="${Number(id)}"]`);if(!source)return;
-    const clone=source.cloneNode(true);clone.querySelectorAll('button,.nasr-report-print-title').forEach(x=>x.remove());
-    printDocument('Report Card',clone.outerHTML,'','',{embeddedTitle:true,english:true,className:'nasr-english-report'});
+  async function printIndividual(id){
+    const c=S.detail?.class,e=S.detail?.enrollments?.find(row=>+row.id===+id);
+    if(!c||!e)throw new Error('کارنامهٔ این ثبت‌نام در دسترس نیست.');
+    if(window.NasrNative?.openReportPrint){
+      if(printing){toast('پنجرهٔ چاپ قبلی را ببندید.');return;}
+      printing=true;
+      try {
+        const {url}=await api(`classes/${c.id}/report-print`,{enrollment_id:+e.id});
+        await window.NasrNative.openReportPrint(url);
+      } finally { printing=false; }
+      return;
+    }
+    const html=reportCard.render({class:c,enrollment:e,preferences:pref()},C.assets);
+    printDocument('Report Card',html,'','',{reportCard:true,embeddedTitle:true,english:true,className:'nasr-card-print'});
   }
 
   // Also isolate the portal when a user presses the browser's native Ctrl+P.

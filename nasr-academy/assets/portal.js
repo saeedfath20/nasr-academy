@@ -1216,7 +1216,7 @@
       if(action==='add-branch-row'){document.getElementById('nasr-branch-rows').insertAdjacentHTML('beforeend',branchEditorRow({}));return;}
       if(action==='remove-branch-row'){el.closest('[data-branch-row]')?.remove();return;}
       if(action==='choose-branch'){S.branchId=id;S.page=1;S.terms=[];S.reportFilters={};shell();if(location.hash==='#terms')await render();else location.hash='terms';return;}
-      if(action==='print-report')return extras.printIndividual(id);
+      if(action==='print-report')return await extras.printIndividual(id);
       if(action==='payment-receipt')return await paymentReceipt(id);
       if(bulkCopy && action.startsWith('copy-')){
         if(bulkCopy.saving)return;
@@ -1440,7 +1440,7 @@
     try { S.boot=await api('bootstrap');if(!location.hash)history.replaceState(null,'',`${location.pathname}${location.search}#dashboard`);shell();void pollLive();await render({bootFresh:true});setInterval(pollLive,3000); }
     catch(e) { root.innerHTML=empty('ورود به پنل انجام نشد',e.message,`<a class="nasr-button primary" href="${h(C.portal)}">تازه‌سازی و ورود دوباره</a>`); }
   }
-  const extras=window.NasrFeatures({root,S,C,h,num,numEN,money,date,dateEN,dateInput,today,field,select,check,button,link,sectionHead,empty,pager,api,toast,modal,closeModal,formData,render,reportTable,reportSummary,reportMetadata,comprehensiveClassReport,teacherPayReport,studentGradesReport,englishName,fullName,isManager:canManage,academicReports,financialReports,branchOptions});
+  const extras=window.NasrFeatures({root,S,C,h,num,money,date,dateInput,today,field,select,check,button,link,sectionHead,empty,pager,api,toast,modal,closeModal,formData,render,reportTable,reportSummary,reportMetadata,comprehensiveClassReport,teacherPayReport,studentGradesReport,englishName,fullName,isManager:canManage,academicReports,financialReports,branchOptions});
   if(window.NasrAppViews)window.NasrAppPortal={async reloadRole(){
     ++routeToken;closeModal();stopPeopleSearch();stopStudentLookup();
     const boot=await api('bootstrap');
