@@ -38,7 +38,11 @@
       throw failure(data === undefined ? 'ارتباط با سرور برقرار نشد. دوباره تلاش کنید.' : 'تأیید ثبت از سرور دریافت نشد. برای بررسی نتیجه، دوباره همین ثبت را ارسال کنید.');
     } finally { clearTimeout(timer); options.signal?.removeEventListener('abort', abort); }
     connection(true);
-    if (response.status < 200 || response.status >= 300) throw failure(response.data?.message || 'عملیات انجام نشد.', response.status);
+    if (response.status < 200 || response.status >= 300) {
+      throw Object.assign(failure(response.data?.message || 'عملیات انجام نشد.',response.status),{
+        code:response.data?.code,data:response.data?.data
+      });
+    }
     return response.data;
   }
   function uuid() { return crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint8Array(24))].map(v=>v.toString(16).padStart(2,'0')).join(''); }
