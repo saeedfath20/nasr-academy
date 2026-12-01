@@ -1,8 +1,8 @@
 {
-  "version": "1.6.2",
+  "version": "1.6.4",
   "appId": "com.nasr.academy",
   "site": "https://nasr-institute.ir/",
   "protocol": 1,
-  "webVersion": "1.6.3",
+  "webVersion": "1.6.4",
   "mobileUpdatesPaused": false
 }

@@ -45,6 +45,7 @@ final class API {
             '/classes'=>array('GET'=>'classes','POST'=>'save_class'),
             '/class-terms'=>array('GET'=>'class_terms'),
             '/classes/(?P<id>\d+)'=>array('GET'=>'class_detail','POST'=>'save_class'),
+            '/classes/(?P<id>\d+)/report-print'=>array('POST'=>array('report_print',false)),
             '/enroll'=>array('POST'=>'enroll'),
             '/enrollment-copy/classes'=>array('GET'=>'copy_classes'),
             '/enrollment-copy/roster'=>array('GET'=>'copy_roster'),
@@ -748,15 +749,24 @@ final class API {
         }
         return array('id'=>$id,'message'=>'کلاس ذخیره شد. شهریهٔ ثبت‌نام‌های قبلی ثابت می‌ماند.');
     }
+    private static function class_view($id) {
+        global $wpdb;
+        $c=$wpdb->get_row($wpdb->prepare('SELECT '.self::class_fields().self::class_sql().' WHERE c.id=%d AND '.self::class_scope(),absint($id)),ARRAY_A);
+        self::need($c,'این کلاس در دسترس شما نیست.',404);
+        return array($c,Support::staff() || (Support::role()==='teacher' && (int)$c['teacher_id']===get_current_user_id()));
+    }
+    private static function class_enrollments($class_id,$staff_view,$enrollment_id=0) {
+        global $wpdb;
+        $where=$wpdb->prepare('e.class_id=%d AND e.deleted_at IS NULL AND p.deleted_at IS NULL',$class_id);
+        if ($enrollment_id) { $where.=$wpdb->prepare(' AND e.id=%d',$enrollment_id); }
+        if (!$staff_view) { $where.=' AND '.self::student_scope(); }
+        return $wpdb->get_results('SELECT e.*,p.first_name,p.last_name,p.first_name_en,p.last_name_en,p.student_code FROM '.Support::table('enrollments').' e JOIN '.Support::table('people').' p ON p.user_id=e.student_id WHERE '.$where.' ORDER BY p.last_name,p.first_name',ARRAY_A);
+    }
     private static function class_detail($r) {
         global $wpdb;
-        $c=$wpdb->get_row($wpdb->prepare('SELECT '.self::class_fields().self::class_sql().' WHERE c.id=%d AND '.self::class_scope(),absint($r['id'])),ARRAY_A);
-        self::need($c,'این کلاس در دسترس شما نیست.',404);
+        list($c,$staff_view)=self::class_view($r['id']);
         $role=Support::role();
-        $staff_view=Support::staff() || ($role==='teacher' && (int)$c['teacher_id']===get_current_user_id());
-        $where=$wpdb->prepare('e.class_id=%d AND e.deleted_at IS NULL AND p.deleted_at IS NULL',$c['id']);
-        if (!$staff_view) { $where.=' AND '.self::student_scope(); }
-        $rows=$wpdb->get_results('SELECT e.*,p.first_name,p.last_name,p.first_name_en,p.last_name_en,p.student_code FROM '.Support::table('enrollments').' e JOIN '.Support::table('people').' p ON p.user_id=e.student_id WHERE '.$where.' ORDER BY p.last_name,p.first_name',ARRAY_A);
+        $rows=self::class_enrollments($c['id'],$staff_view);
         foreach ($rows as &$e) {
             $e['grades']=self::grades($e,$c);
             foreach (array('listening','speaking','reading','writing','midterm','final_exam','grade_result','feedback','grade_version','grade_updated_at','grade_updated_by') as $key) { unset($e[$key]); }
@@ -770,6 +780,23 @@ final class API {
         } unset($e);
         self::trim_class($c);
         return array('class'=>$c,'enrollments'=>$rows,'viewer_mode'=>$staff_view?'staff':'student');
+    }
+    private static function report_print($r) {
+        $body=self::body($r);
+        $id=filter_var($body['enrollment_id'] ?? null,FILTER_VALIDATE_INT,array('options'=>array('min_range'=>1)));
+        self::need($id!==false,'شمارهٔ ثبت‌نام معتبر نیست.');
+        list($class,$staff_view)=self::class_view($r['id']);
+        $rows=self::class_enrollments($class['id'],$staff_view,$id);
+        self::need(!empty($rows),'کارنامهٔ این ثبت‌نام در دسترس نیست.',404);
+        $enrollment=$rows[0];
+        $enrollment['grades']=array_intersect_key(self::grades($enrollment,$class),array_flip(array(
+            'listening','speaking','reading','writing','midterm','final_exam','classwork','total','total_max','result','updated_at'
+        )));
+        return Report_Print::issue(array(
+            'class'=>array_intersect_key($class,array_flip(array('name','teacher_name','teacher_name_en','mid_max','final_max'))),
+            'enrollment'=>array_intersect_key($enrollment,array_flip(array('first_name','last_name','first_name_en','last_name_en','grades'))),
+            'preferences'=>array_intersect_key(Preferences::get(),array_flip(array('print_report_supervisor','print_report_manager'))),
+        ));
     }
     private static function grades($e,$c) {
         $g=array('version'=>(int)$e['grade_version'],'updated_at'=>$e['grade_updated_at'],'feedback'=>$e['feedback'],'result'=>$e['grade_result'] ?? '');
