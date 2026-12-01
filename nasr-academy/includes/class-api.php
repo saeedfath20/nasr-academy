@@ -262,7 +262,7 @@ final class API {
             $settings['print_catalog']=Preferences::catalog();
             if (!Support::manager()) foreach (array('payments','unpaid','student_payments','teacher_pay','teacher_history','annual') as $type) unset($settings['print_catalog'][$type]);
         }
-        return array('role'=>$role,'available_roles'=>Support::available_roles(),'name'=>$u->display_name,'student_code'=>$p['student_code'] ?? null,'student_access'=>$student_access,'settings'=>$settings,'stats'=>$stats,'children'=>$children,'version'=>NASR_ACADEMY_VERSION,'user_id'=>get_current_user_id(),'sync_protocol'=>1);
+        return array('role'=>$role,'available_roles'=>Support::available_roles(),'name'=>$u->display_name,'student_code'=>$p['student_code'] ?? null,'student_access'=>$student_access,'settings'=>$settings,'stats'=>$stats,'children'=>$children,'version'=>NASR_ACADEMY_VERSION,'user_id'=>get_current_user_id(),'can_create_manager'=>current_user_can('manage_options'),'sync_protocol'=>1);
     }
     private static function grant_secretary_person($person) {
         global $wpdb;self::manager_only();
@@ -316,7 +316,13 @@ final class API {
             $where .= $wpdb->prepare(" AND (REPLACE(REPLACE(REPLACE(REPLACE(CONCAT(p.first_name,p.last_name),'ي','ی'),'ك','ک'),'‌',''),' ','') LIKE %s OR p.student_code LIKE %s OR p.national_id LIKE %s OR p.mobile LIKE %s OR u.user_login LIKE %s OR REPLACE(CONCAT(p.first_name_en,p.last_name_en),' ','') LIKE %s)",$name,$q,$q,$q,$q,$name);
         }
         $from = ' FROM '.Support::table('people').' p JOIN '.$wpdb->users.' u ON u.ID=p.user_id WHERE '.$where;
-        return self::paged('SELECT p.*,u.user_login username,u.user_email email'.$from.' ORDER BY p.id DESC','SELECT COUNT(*)'.$from,$r);
+        $result=self::paged('SELECT p.*,u.user_login username,u.user_email email'.$from.' ORDER BY p.id DESC','SELECT COUNT(*)'.$from,$r);
+        cache_users(array_column($result['items'],'user_id'));
+        foreach ($result['items'] as &$person) {
+            $person['can_edit']=self::person_editable($person,get_userdata($person['user_id']));
+        }
+        unset($person);
+        return $result;
     }
     private static function directory($r) {
         global $wpdb; self::admin();
@@ -362,13 +368,20 @@ final class API {
     }
     private static function person($r) {
         global $wpdb; self::admin();
-        $p = self::row('people',$r['id']); $u = get_userdata($p['user_id']);
-        if ($p['kind']==='secretary') { self::manager_only(); }
+        $p = self::row('people',$r->get_url_params()['id']); $u = get_userdata($p['user_id']);
+        if (in_array($p['kind'],array('manager','secretary'),true)) { self::manager_only(); }
         self::need($u,'حساب وردپرس این شخص حذف شده است.',404);
         $p['username'] = $u->user_login; $p['email'] = $u->user_email;
+        $p['can_edit']=self::person_editable($p,$u);
 
         $p['student_ids'] = array_map('intval',$wpdb->get_col($wpdb->prepare('SELECT l.student_id FROM '.Support::table('family_links').' l JOIN '.Support::table('people').' child ON child.user_id=l.student_id WHERE l.family_id=%d AND child.deleted_at IS NULL',$p['user_id'])));
         return $p;
+    }
+    private static function person_editable($person,$user) {
+        $own=(int)$person['user_id']===get_current_user_id();
+        if (!$user || !empty($person['deleted_at']) || (user_can($user,'manage_options') && !$own)) { return false; }
+        if ($person['kind']==='manager') { return current_user_can('manage_options') || ($own && Support::manager()); }
+        return $person['kind']!=='secretary' || Support::manager();
     }
     private static function trash($r) {
         global $wpdb; self::admin();
@@ -417,33 +430,47 @@ final class API {
         return $c;
     }
     private static function save_person($r) {
-        global $wpdb; self::admin(); $b = self::body($r); $id = absint($r['id']);
+        global $wpdb; self::admin(); $b = self::body($r);
+        $params=$r->get_url_params();
+        $id=absint($params['id'] ?? 0);
+        self::need(!isset($params['id']) || $id>0,'پرونده پیدا نشد.',404);
         self::need(!array_key_exists('secretary_access',$b),'دسترسی منشی را از بخش منشی‌ها تغییر دهید.',403);
         $old = $id ? self::row('people',$id) : null;
         $kind = $old ? $old['kind'] : self::text($b,'kind',true);
         self::need(in_array($kind,array('teacher','student','family','manager','secretary'),true),'نقش معتبر نیست.');
         if ($kind==='secretary') { self::manager_only(); }
-        if ($kind === 'manager') { self::need(current_user_can('manage_options'),'تعریف یا ویرایش مدیر آموزشگاه فقط با مدیر اصلی وردپرس مجاز است.',403); }
+        if (!$old && $kind==='manager') { self::need(current_user_can('manage_options'),'تعریف مدیر آموزشگاه فقط با مدیر اصلی وردپرس مجاز است.',403); }
         if ($old) {
             $u = get_userdata($old['user_id']);
-            self::need($u && !user_can($u,'manage_options'),'این حساب قابل ویرایش نیست.',403);
+            self::need(self::person_editable($old,$u),'این حساب برای شما قابل ویرایش نیست.',403);
+            $b+=array_intersect_key($old,array_flip(array('national_id','first_name','last_name','first_name_en','last_name_en',
+                'gender','birth_certificate','mobile','landline','extra_phone','address','education','father_name','active')));
+            $b+=array('email'=>$u->user_email);
         }
         $is_new = !$old;
-        $national = Support::digits(self::text($b,'national_id',$is_new || in_array($kind,array('student','teacher','secretary'),true),20));
-        self::need(!$is_new || $national !== '','برای ساخت حساب، کد ملی لازم است.');
-        self::need($national === '' || preg_match('/^\d{10}$/',$national),'کد ملی باید ۱۰ رقم باشد.');
-        $duplicate = null;
-        if ($national) {
-            $duplicate = $wpdb->get_row($wpdb->prepare('SELECT * FROM '.Support::table('people').' WHERE national_id=%s AND id<>%d',$national,$id),ARRAY_A);
+        $national_login=in_array($kind,array('student','teacher','secretary'),true);
+        $national = Support::digits(self::text($b,'national_id',$is_new,20));
+        $national_changed=$old && !hash_equals(Support::digits($old['national_id'] ?? ''),$national);
+        if ($is_new || $national_changed) {
+            self::need($national==='' ? !$is_new && !$national_login : preg_match('/^\d{10}$/',$national),'کد ملی باید ۱۰ رقم باشد.');
         }
-        $gender = $kind==='student' ? self::text($b,'gender',true,12) : (string)($old['gender'] ?? '');
-        self::need($kind!=='student' || in_array($gender,array('female','male'),true),'جنسیت زبان‌آموز را انتخاب کنید.');
+        $duplicate = null;
+        if ($national!=='' && ($is_new || $national_changed)) {
+            $duplicate = $wpdb->get_row($wpdb->prepare('SELECT * FROM '.Support::table('people').' WHERE national_id=%s AND id<>%d',$national,$id),ARRAY_A);
+            self::need(!$wpdb->last_error,'بررسی کد ملی انجام نشد.',500);
+        }
+        $gender = $kind==='student' ? self::text($b,'gender',$is_new,12) : (string)($old['gender'] ?? '');
+        if ($kind==='student' && ($is_new || $gender!==$old['gender'])) {
+            self::need(in_array($gender,array('female','male'),true),'جنسیت زبان‌آموز را انتخاب کنید.');
+        }
         // A teacher and a learner are one real person and therefore must not
         // receive two WordPress accounts or two rows with the same national ID.
         // When the student form finds a teacher, prepare that existing account
         // for class enrollment and preserve its teacher role and credentials.
         if ($duplicate) {
-            if ($is_new && $kind==='secretary') { return self::grant_secretary_person($duplicate); }
+            if ($is_new && $kind==='secretary' && $duplicate['kind']!=='secretary') {
+                return self::grant_secretary_person($duplicate);
+            }
             if ($is_new && !empty($duplicate['secretary_access']) && in_array($kind,array('teacher','student'),true) && ($duplicate['kind']==='secretary' || ($kind==='teacher' && $duplicate['kind']==='student'))) {
                 self::manager_only();
                 self::need(empty($duplicate['deleted_at']) && (int)$duplicate['active']===1,'ابتدا پروندهٔ این منشی را بازیابی یا فعال کنید.',409);
@@ -477,13 +504,18 @@ final class API {
                         : 'حساب جدید ساخته نشد؛ همان حساب معلم برای ثبت‌نام به‌عنوان زبان‌آموز آماده شد. اکنون او را از پنجرهٔ افزودن اعضای کلاس انتخاب کنید.'
                 );
             }
-            self::need(false,'این کد ملی قبلاً ثبت شده است؛ فهرست افراد و بخش حذف‌شده‌ها را بررسی کنید.',409);
+            if ($is_new && self::person_editable($duplicate,get_userdata($duplicate['user_id']))) {
+                return new \WP_Error('nasr_person_exists','این کد ملی پرونده دارد. می‌توانید همان پرونده را باز و ویرایش کنید.',
+                    array('status'=>409,'person_id'=>(int)$duplicate['id']));
+            }
+            throw new Problem('این کد ملی در پروندهٔ دیگری ثبت شده است.',409);
         }
-        $data = array('kind'=>$kind,'national_id'=>$national ?: null,'first_name'=>self::text($b,'first_name',true,100),'last_name'=>self::text($b,'last_name',true,100),
+        $data = array('kind'=>$kind,'national_id'=>$old && !$national_changed ? $old['national_id'] : ($national !== '' ? $national : null),
+            'first_name'=>self::text($b,'first_name',true,100),'last_name'=>self::text($b,'last_name',true,100),
             'gender'=>$gender,
             'first_name_en'=>self::text($b,'first_name_en',false,100),'last_name_en'=>self::text($b,'last_name_en',false,100),
             'birth_certificate'=>Support::digits(self::text($b,'birth_certificate',false,50)),
-            'mobile'=>self::valid(Support::phone(self::text($b,'mobile',true,30),true)),
+            'mobile'=>self::valid(Support::phone(self::text($b,'mobile',$is_new,30),true)),
             'landline'=>self::valid(Support::phone(self::text($b,'landline',false,30))),
             'extra_phone'=>self::valid(Support::phone(self::text($b,'extra_phone',false,30))),
             'address'=>self::textarea($b,'address',false,2000),'education'=>self::text($b,'education',false,150),
@@ -492,7 +524,6 @@ final class API {
         if ($is_new) { $data['secretary_access']=$kind==='secretary'?1:0; }
         self::need(Support::length($data['address']) <= 2000,'آدرس بیش از حد طولانی است.');
         foreach (array('first_name_en','last_name_en') as $key) {
-            if (!array_key_exists($key,$b) && $old) { $data[$key]=$old[$key]; }
             self::need($data[$key]==='' || preg_match("/^[A-Za-z][A-Za-z .'-]*$/D",$data[$key]),'نام و نام خانوادگی انگلیسی را با حروف انگلیسی وارد کنید.');
         }
         self::need(empty($b['rate_term_id']) && (!isset($b['hourly_rate']) || $b['hourly_rate']===''),'حق‌التدریس به فرم کلاس منتقل شده؛ صفحه را تازه کنید.',409);
@@ -508,15 +539,14 @@ final class API {
         }
         $data['birth_date'] = $birth_date; $data['birth_year'] = $legacy_birth_year;
         $user = array('first_name'=>$data['first_name'],'last_name'=>$data['last_name'],'display_name'=>$data['first_name'].' '.$data['last_name'],'user_email'=>$email);
-        // ورود زبان‌آموز و معلم همیشه با کد ملی پرونده همگام است. این شرط
-        // علاوه بر تغییرهای جدید، حساب‌های قدیمی با نام کاربری ناهماهنگ را
-        // نیز هنگام ذخیرهٔ پرونده اصلاح می‌کند.
-        $national_login=in_array($kind,array('student','teacher','secretary'),true);
-        $national_changed = $old && $national_login && !hash_equals((string)($old['national_id'] ?? ''),$national);
-        $sync_credentials = $old && $national_login && $national!=='' && ($national_changed || !hash_equals((string)$u->user_login,$national));
+        $sync_credentials = $old && $national_login && preg_match('/^\d{10}$/',$national) &&
+            ($national_changed || !hash_equals((string)$u->user_login,$national));
         if ($sync_credentials) {
             $owner=username_exists($national);
-            self::need(!$owner || (int)$owner===(int)$old['user_id'],'نام کاربری متناظر با کد ملی جدید قبلاً استفاده شده است.',409);
+            if ($owner && (int)$owner!==(int)$old['user_id']) {
+                self::need(!$national_changed,'نام کاربری متناظر با کد ملی جدید قبلاً استفاده شده است.',409);
+                $sync_credentials=false;
+            }
         }
         // حساب‌های تازه با یک شناسهٔ ثابت و قابل تحویل ساخته می‌شوند: هر دو
         // نام کاربری و رمز اولیه، کد ملی هستند. این قاعده در سمت سرور enforce
@@ -533,7 +563,8 @@ final class API {
             self::need(!username_exists($username),'این نام کاربری قبلاً استفاده شده است.',409);
             $user['user_login'] = $username; $user['role'] = 'nasr_'.$kind;
         }
-        if ($kind === 'family') {
+        $edit_links=$kind==='family' && ($is_new || array_key_exists('student_ids',$b));
+        if ($edit_links) {
             $ids = self::student_ids($b['student_ids'] ?? array(),false);
             if ($old) {
                 // Editing a family must not silently discard hidden links to a
@@ -559,7 +590,7 @@ final class API {
             }
             Support::checked($wpdb->insert(Support::table('people'),$data)); $id=(int)$wpdb->insert_id;
         }
-        if ($kind === 'family') {
+        if ($edit_links) {
             Support::checked($wpdb->delete(Support::table('family_links'),array('family_id'=>$uid)));
             foreach ($ids as $sid) { Support::checked($wpdb->insert(Support::table('family_links'),array('family_id'=>$uid,'student_id'=>$sid))); }
         }

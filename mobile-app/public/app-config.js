@@ -1,2 +1,2 @@
 // Public configuration only.
-window.NasrAppConfig={version:"1.6.4",api:"https://nasr-institute.ir/wp-json/nasr/v1/",assets:new URL('./core/',location.href).href};
+window.NasrAppConfig={version:"1.6.5",api:"https://nasr-institute.ir/wp-json/nasr/v1/",assets:new URL('./core/',location.href).href};
