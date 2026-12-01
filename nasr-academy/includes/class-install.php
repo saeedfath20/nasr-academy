@@ -155,6 +155,7 @@ reading decimal(5,1) DEFAULT NULL,
 writing decimal(5,1) DEFAULT NULL,
 midterm decimal(5,1) DEFAULT NULL,
 final_exam decimal(5,1) DEFAULT NULL,
+grade_result varchar(11) NOT NULL DEFAULT '',
 feedback text NOT NULL,
 grade_version int unsigned NOT NULL DEFAULT 0,
 grade_updated_at datetime DEFAULT NULL,
@@ -240,10 +241,10 @@ KEY entity_id (entity,entity_id)",
         if (!$wpdb->get_var("SHOW COLUMNS FROM ".Support::table('classes')." LIKE 'class_days'")) {
             wp_die('افزودن روزهای هفتگی کلاس انجام نشد. مجوز تغییر ساختار پایگاه داده را بررسی کنید.');
         }
-        foreach (array('people'=>array('gender','first_name_en','last_name_en'),'terms'=>array('branch_id'),'classes'=>array('sessions_planned','sessions_held','late_minutes','hourly_rate'),'enrollments'=>array('snack_stationery_fee','private_fee','other_fee','finance_version')) as $name=>$columns) {
+        foreach (array('people'=>array('gender','first_name_en','last_name_en'),'terms'=>array('branch_id'),'classes'=>array('sessions_planned','sessions_held','late_minutes','hourly_rate'),'enrollments'=>array('snack_stationery_fee','private_fee','other_fee','finance_version','grade_result')) as $name=>$columns) {
             foreach ($columns as $column) {
                 if (!$wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM '.Support::table($name).' LIKE %s',$column))) {
-                    wp_die('به‌روزرسانی فیلدهای جنسیت، شعبه، نام انگلیسی یا جلسات کامل نشد. مجوز تغییر ساختار پایگاه داده را بررسی کنید.');
+                    wp_die('به‌روزرسانی ستون‌های سامانه نصر کامل نشد. مجوز تغییر ساختار پایگاه داده را بررسی کنید.');
                 }
             }
         }

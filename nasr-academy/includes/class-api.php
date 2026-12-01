@@ -759,7 +759,7 @@ final class API {
         $rows=$wpdb->get_results('SELECT e.*,p.first_name,p.last_name,p.first_name_en,p.last_name_en,p.student_code FROM '.Support::table('enrollments').' e JOIN '.Support::table('people').' p ON p.user_id=e.student_id WHERE '.$where.' ORDER BY p.last_name,p.first_name',ARRAY_A);
         foreach ($rows as &$e) {
             $e['grades']=self::grades($e,$c);
-            foreach (array('listening','speaking','reading','writing','midterm','final_exam','feedback','grade_version','grade_updated_at','grade_updated_by') as $key) { unset($e[$key]); }
+            foreach (array('listening','speaking','reading','writing','midterm','final_exam','grade_result','feedback','grade_version','grade_updated_at','grade_updated_by') as $key) { unset($e[$key]); }
             if ($staff_view && $role==='teacher') { foreach (array('base_fee','extras_fee','discount','discount_scope','net_fee','snack_stationery_fee','private_fee','other_fee','finance_version') as $key) { unset($e[$key]); } }
             else {
                 $e['payments']=$wpdb->get_results($wpdb->prepare('SELECT id,amount,status,method,reference,paid_on,notes,created_at,voided_at,void_reason FROM '.Support::table('payments').' WHERE enrollment_id=%d ORDER BY id DESC',$e['id']),ARRAY_A);
@@ -772,7 +772,7 @@ final class API {
         return array('class'=>$c,'enrollments'=>$rows,'viewer_mode'=>$staff_view?'staff':'student');
     }
     private static function grades($e,$c) {
-        $g=array('version'=>(int)$e['grade_version'],'updated_at'=>$e['grade_updated_at'],'feedback'=>$e['feedback']);
+        $g=array('version'=>(int)$e['grade_version'],'updated_at'=>$e['grade_updated_at'],'feedback'=>$e['feedback'],'result'=>$e['grade_result'] ?? '');
         $sum=0; $complete=true; $skills=0; $skills_complete=true;
         foreach (array('listening','speaking','reading','writing','midterm','final_exam') as $i=>$key) {
             $g[$key]=$e[$key] === null ? null : (float)$e[$key];
@@ -898,6 +898,10 @@ final class API {
         $data=array();
         $caps=array('listening'=>10,'speaking'=>10,'reading'=>10,'writing'=>10,'midterm'=>(float)$c['mid_max'],'final_exam'=>(float)$c['final_max']);
         foreach ($caps as $key=>$max) { $data[$key]=self::valid(Support::number($b[$key] ?? null,0,$max,1,true),$key); }
+        if (array_key_exists('result',$b)) {
+            self::need(in_array($b['result'],array('','pass','conditional','fail'),true),'نتیجهٔ کارنامه معتبر نیست.');
+            $data['grade_result']=$b['result'];
+        }
         $data['feedback']=self::textarea($b,'feedback',false,2000);
         $data['grade_version']=(int)$e['grade_version']+1; $data['grade_updated_at']=Support::now(); $data['grade_updated_by']=get_current_user_id();
         $updated=Support::checked($wpdb->update(Support::table('enrollments'),$data,array('id'=>$e['id'],'grade_version'=>$e['grade_version'])));

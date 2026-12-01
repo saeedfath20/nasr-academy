@@ -17,13 +17,17 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Check WordPress PHP syntax
-        run: find nasr-academy -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: find nasr-academy nasr-academy-gateways -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Test the Android update engine without building an APK
         run: node tests/update-engine.mjs
       - name: Package WordPress and its integrated PWA
         run: node scripts/release-web.mjs
+      - name: Package payment gateways
+        run: node scripts/release-gateways.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: nasr-wordpress-web
-          path: dist-release/nasr-academy-plugin-*.zip
+          path: |
+            dist-release/nasr-academy-plugin-*.zip
+            dist-release/nasr-academy-gateways-*.zip
           if-no-files-found: error

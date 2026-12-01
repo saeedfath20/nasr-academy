@@ -25,7 +25,7 @@ export async function prepare(version){
  const abi=hash(fingerprint.join('\n')),endpoint=new URL('?nasr_mobile_release=manifest',site).href;
  await fs.writeFile(path.join(java,'ReleaseTrust.java'),`package com.nasr.academy;\n// Generated. The private signing key is never packaged.\npublic final class ReleaseTrust {\n public static final String PUBLIC_KEY="${der}";\n public static final String ABI="${abi}";\n public static final String ENDPOINT="${endpoint}";\n public static final long SEQUENCE=${release.sequence}L;\n private ReleaseTrust(){}\n}\n`);
  const source=path.join(root,'nasr-academy/assets'),target=path.join(app,'public/core');await fs.rm(target,{recursive:true,force:true});await fs.mkdir(target,{recursive:true});
- const manifest={};for(const file of ['online.js','portal.js','portal-features.js','portal.css','nasr-logo.png','nasr-font.woff']){const data=await fs.readFile(path.join(source,file));await fs.writeFile(path.join(target,file),data);manifest[file]=hash(data);}
+ const manifest={};for(const file of ['online.js','portal.js','portal-features.js','portal.css','nasr-logo.png','nasr-font.woff','nasr-report-card-a5.png']){const data=await fs.readFile(path.join(source,file));await fs.writeFile(path.join(target,file),data);manifest[file]=hash(data);}
  for(const file of ['app.css','app-ui.js','app-auth.js'])await fs.copyFile(path.join(source,'mobile',file),path.join(app,'public',file));
  const api=new URL('wp-json/nasr/v1/',site).href;
  await fs.writeFile(path.join(app,'public/app-config.js'),`// Public configuration only.\nwindow.NasrAppConfig={version:${JSON.stringify(release.version)},api:${JSON.stringify(api)},assets:new URL('./core/',location.href).href};\n`);

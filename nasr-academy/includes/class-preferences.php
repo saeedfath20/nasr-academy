@@ -6,7 +6,8 @@ final class Preferences {
     public static function defaults() {
         return array('font_family'=>'NasrFont','font_size'=>16,'small_font_size'=>15,'heading_size'=>24,'menu_font_size'=>17,'table_font_size'=>17,'font_weight'=>'400','line_height'=>1.9,'density'=>'normal',
             'color_primary'=>'#315eab','color_sidebar'=>'#172a46','color_background'=>'#f5f6fa','color_text'=>'#26324a','color_accent'=>'#21836b','color_border'=>'#e9edf3',
-            'print_paper'=>'A4','print_orientation'=>'landscape','print_margin'=>10,'print_font_size'=>12,'print_padding'=>5,'print_academy'=>true,'print_context'=>true,'print_date'=>true,'print_summary'=>true,'print_notes'=>false,'print_zebra'=>false,'print_footer'=>'','print_columns'=>array());
+            'print_paper'=>'A4','print_orientation'=>'landscape','print_margin'=>10,'print_font_size'=>12,'print_padding'=>5,'print_academy'=>true,'print_context'=>true,'print_date'=>true,'print_summary'=>true,'print_notes'=>false,'print_zebra'=>false,'print_footer'=>'','print_columns'=>array(),
+            'print_report_supervisor'=>'Nasrin Nasrabadi','print_report_manager'=>'');
     }
     public static function get() {
         $raw=get_option('nasr_academy_preferences',array());
@@ -71,6 +72,11 @@ final class Preferences {
             if (!is_string($raw[$key]) || !preg_match('/^#[0-9a-fA-F]{6}$/D',$raw[$key])) { throw new Problem('رنگ را به شکل #315eab وارد کنید.'); } $v[$key]=$raw[$key];
         }
         foreach (array('print_academy','print_context','print_date','print_summary','print_notes','print_zebra') as $key) { if (array_key_exists($key,$raw)) { $v[$key]=!empty($raw[$key]); } }
+        foreach (array('print_report_supervisor','print_report_manager') as $key) {
+            if (!array_key_exists($key,$raw)) { continue; }
+            if (!is_string($raw[$key]) || Support::length($raw[$key])>100) { throw new Problem('نام مسئول روی کارنامه حداکثر ۱۰۰ نویسه باشد.'); }
+            $v[$key]=sanitize_text_field($raw[$key]);
+        }
         if (isset($raw['print_footer'])) {
             if (!is_scalar($raw['print_footer']) || Support::length($raw['print_footer'])>300) { throw new Problem('پاورقی چاپ حداکثر ۳۰۰ نویسه باشد.'); }
             $v['print_footer']=sanitize_text_field($raw['print_footer']);
