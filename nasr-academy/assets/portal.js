@@ -325,7 +325,24 @@
     const grant=kind==='secretary'?button('افزودن منشی از افراد موجود','grant-secretary','','soft','people'):'';
     return `${sectionHead(title,'',create+grant)}<section class="nasr-panel">${searchForm('جست‌وجوی زنده با تایپ نام، کد، کد ملی یا همراه')}<div id="nasr-people-results" aria-live="polite">${peopleResults(res,kind)}</div></section>`;
   }
-  function peopleResults(res,kind){return `${res.items.length?`<div class="nasr-table-wrap"><table><thead><tr><th>نام و نام خانوادگی</th><th>${kind==='student'?'کد زبان‌آموزی':'نام کاربری'}</th><th>شماره تماس ۱</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>${res.items.map(p=>`<tr><td><div class="nasr-person-cell"><span class="nasr-avatar subtle">${h(p.first_name.slice(0,1))}</span><div><strong>${h(fullName(p))}</strong>${kind==='student'&&p.kind==='teacher'?'<small>معلم / زبان‌آموز</small>':''}<small dir="ltr">${h(englishName(p) || p.username)}</small></div></div></td><td><bdi>${kind==='student'?num(p.student_code):h(p.username)}</bdi></td><td><bdi>${h(p.mobile)}</bdi></td><td>${badge(+p.active?'success':'neutral',+p.active?'فعال':'غیرفعال')}</td><td>${p.can_edit===false?'':button(p.kind==='teacher'?'پروندهٔ معلم و ویرایش':'پرونده و ویرایش','edit-person',p.id,'text','edit')}${kind==='secretary'?button('لغو دسترسی منشی','revoke-secretary',p.id,'text danger'):['student','teacher'].includes(kind)&&p.kind===kind?button('حذف','delete-person',p.id,'text danger'):''}</td></tr>`).join('')}</tbody></table></div>${pager(res)}`:empty('موردی پیدا نشد','')}`;}
+  function peopleResults(res,kind){
+    if(!res.items.length)return empty('موردی پیدا نشد','');
+    const rows=res.items.map(p=>{
+      const teacher=p.kind==='teacher',roles=[];
+      let actions='';
+      if(p.can_edit!==false)actions+=button(teacher?'پروندهٔ معلم و ویرایش':'پرونده و ویرایش','edit-person',p.id,'text','edit');
+      if(teacher){
+        if(kind==='student')roles.push('زبان‌آموز');
+        if(+p.manager_access)roles.push('مدیر آموزشگاه');
+        if(+p.secretary_access)roles.push('منشی');
+        if(isManager())actions+=button('دسترسی‌ها','teacher-access',p.id,'text','settings');
+      }
+      if(kind==='secretary')actions+=button('لغو دسترسی منشی','revoke-secretary',p.id,'text danger');
+      else if(['student','teacher'].includes(kind) && p.kind===kind && !+p.manager_access)actions+=button('حذف','delete-person',p.id,'text danger');
+      return `<tr><td><div class="nasr-person-cell"><span class="nasr-avatar subtle">${h(p.first_name.slice(0,1))}</span><div><strong>${h(fullName(p))}</strong>${roles.length?`<small>${h(['معلم',...roles].join(' / '))}</small>`:''}<small dir="ltr">${h(englishName(p) || p.username)}</small></div></div></td><td><bdi>${kind==='student'?num(p.student_code):h(p.username)}</bdi></td><td><bdi>${h(p.mobile)}</bdi></td><td>${badge(+p.active?'success':'neutral',+p.active?'فعال':'غیرفعال')}</td><td>${actions}</td></tr>`;
+    });
+    return `<div class="nasr-table-wrap"><table><thead><tr><th>نام و نام خانوادگی</th><th>${kind==='student'?'کد زبان‌آموزی':'نام کاربری'}</th><th>شماره تماس ۱</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>${pager(res)}`;
+  }
   const peopleSearch={timer:null,controller:null,token:0};
   function stopPeopleSearch(){clearTimeout(peopleSearch.timer);peopleSearch.controller?.abort();peopleSearch.token++;}
   function searchPeople(value,delay=300){
@@ -911,12 +928,14 @@
     const birthValue=p.birth_date?dateInput(p.birth_date):'';
     const credentialHelp='برای حساب جدید، نام کاربری و رمز عبور اولیه هر دو کد ملی هستند.';
     const nationalLogin=['student','teacher','secretary'].includes(kind);
+    const managerLinked=!!+p.manager_access;
+    const loginPreview=managerLinked?'':field('رمز ورود پس از تغییر کد ملی','credential_preview',p.national_id || '',{readonly:true,dir:'ltr',autocomplete:'off',autoCredential:true,help:'اگر کد ملی تغییر کند، رمز ورود نیز خودکار همین مقدار می‌شود و نشست‌های قبلی بسته می‌شوند.'});
     const credentialFields=isNew
       ? `${field('نام کاربری اولیه','username',p.national_id || '',{required:true,readonly:true,dir:'ltr',autocomplete:'off',autoCredential:true,help:credentialHelp})}${field('رمز عبور اولیه','password',p.national_id || '',{type:'password',required:true,readonly:true,dir:'ltr',autocomplete:'new-password',autoCredential:true,help:'پس از ساخت حساب، کد ملی را به‌عنوان رمز اولیه به صاحب حساب تحویل دهید.'})}`
       : nationalLogin
-        ? `${field('نام کاربری','username',p.username,{readonly:true,dir:'ltr',autocomplete:'off',autoCredential:true,help:`در صورت تغییر کد ملی، نام کاربری ${personNames[kind]} با کد جدید همگام می‌شود.`})}${field('رمز ورود پس از تغییر کد ملی','credential_preview',p.national_id || '',{readonly:true,dir:'ltr',autocomplete:'off',autoCredential:true,help:'اگر کد ملی تغییر کند، رمز ورود نیز خودکار همین مقدار می‌شود و نشست‌های قبلی بسته می‌شوند.'})}${field('رمز جدید دستی (اختیاری)','password','',{type:'password',dir:'ltr',autocomplete:'new-password',help:'فقط وقتی کد ملی تغییر نکرده است؛ برای حفظ رمز فعلی خالی بگذارید.'})}`
+        ? `${field('نام کاربری','username',p.username,{readonly:true,dir:'ltr',autocomplete:'off',autoCredential:true,help:`در صورت تغییر کد ملی، نام کاربری ${personNames[kind]} با کد جدید همگام می‌شود.`})}${loginPreview}${field('رمز جدید دستی (اختیاری)','password','',{type:'password',dir:'ltr',autocomplete:'new-password',help:managerLinked?'برای حفظ رمز فعلی، این خانه را خالی بگذارید.':'فقط وقتی کد ملی تغییر نکرده است؛ برای حفظ رمز فعلی خالی بگذارید.'})}`
         : `${field('نام کاربری','username',p.username,{readonly:true,dir:'ltr',autocomplete:'off',help:'نام کاربری حساب قابل تغییر نیست.'})}${field('رمز جدید (اختیاری)','password','',{type:'password',dir:'ltr',autocomplete:'new-password',help:'برای حفظ رمز فعلی، این خانه را خالی بگذارید.'})}`;
-    modal(`${isNew?'تعریف':'ویرایش'} ${personNames[kind]}`,`<div class="nasr-form-grid">${field('نام فارسی','first_name',p.first_name,{required:true,maxlength:100})}${field('نام خانوادگی فارسی','last_name',p.last_name,{required:true,maxlength:100})}${['teacher','student','secretary'].includes(kind)?field('نام انگلیسی','first_name_en',p.first_name_en,{dir:'ltr',maxlength:100})+field('نام خانوادگی انگلیسی','last_name_en',p.last_name_en,{dir:'ltr',maxlength:100}):''}${field('کد ملی','national_id',p.national_id,{required:isNew || (nationalLogin && !!p.national_id),dir:'ltr',mode:'numeric',maxlength:10,autoCredential:isNew || nationalLogin,help:isNew?'کد ملی ۱۰ رقمی؛ مبنای نام کاربری و رمز اولیه است.':nationalLogin?`با تغییر و ذخیره، نام کاربری و رمز ورود ${personNames[kind]} نیز خودکار تغییر می‌کنند.`:''})}${kind==='student'?select('جنسیت *','gender',p.gender || '',[['','انتخاب کنید'],['female','دختر / خانم'],['male','پسر / آقا']]):''}${field('شماره شناسنامه','birth_certificate',p.birth_certificate,{dir:'ltr',maxlength:50})}${field('شماره تماس ۱','mobile',p.mobile,{required:isNew,dir:'ltr',mode:'tel',help:'شماره همراه اصلی؛ با ۰۹، بدون صفر، یا با +۹۸ پذیرفته می‌شود.'})}${field('شماره تماس ۲','landline',p.landline,{dir:'ltr',mode:'tel'})}${field('شماره تماس ۳','extra_phone',p.extra_phone,{dir:'ltr',mode:'tel'})}${select('مدرک تحصیلی','education',p.education,[['','انتخاب کنید'],...educations.map(value=>[value,value])])}${field('تاریخ تولد','birth_date',birthValue,{dir:'ltr',mode:'numeric',date:true,placeholder:birthHint,help:!p.birth_date&&p.birth_year?`در پروندهٔ قدیمی فقط سال ${num(p.birth_year)} ثبت شده؛ روز و ماه را در صورت اطلاع تکمیل کنید.`:''})}${kind==='student'?field('نام پدر','father_name',p.father_name,{maxlength:150}):''}${field('آدرس','address',p.address,{area:true,wide:true})}${field('ایمیل (اختیاری؛ برای بازیابی رمز)','email',p.email,{type:'email',dir:'ltr'})}${credentialFields}${id&&p.student_code?field('کد زبان‌آموزی','student_code',p.student_code,{readonly:true,dir:'ltr'}):''}${check('حساب فعال باشد','active',!!+p.active)}${family?`<h3 class="wide">زبان‌آموزان مرتبط با این خانواده</h3>${studentPicker(list,p.student_ids || [])}`:''}</div>`,async form=>{
+    modal(`${isNew?'تعریف':'ویرایش'} ${personNames[kind]}`,`<div class="nasr-form-grid">${field('نام فارسی','first_name',p.first_name,{required:true,maxlength:100})}${field('نام خانوادگی فارسی','last_name',p.last_name,{required:true,maxlength:100})}${['teacher','student','secretary'].includes(kind)?field('نام انگلیسی','first_name_en',p.first_name_en,{dir:'ltr',maxlength:100})+field('نام خانوادگی انگلیسی','last_name_en',p.last_name_en,{dir:'ltr',maxlength:100}):''}${field('کد ملی','national_id',p.national_id,{required:isNew || (nationalLogin && !!p.national_id),dir:'ltr',mode:'numeric',maxlength:10,autoCredential:isNew || nationalLogin,help:isNew?'کد ملی ۱۰ رقمی؛ مبنای نام کاربری و رمز اولیه است.':nationalLogin?`با تغییر و ذخیره، ${managerLinked?'نام کاربری':'نام کاربری و رمز ورود'} ${personNames[kind]} نیز خودکار تغییر می‌کند.`:''})}${kind==='student'?select('جنسیت *','gender',p.gender || '',[['','انتخاب کنید'],['female','دختر / خانم'],['male','پسر / آقا']]):''}${field('شماره شناسنامه','birth_certificate',p.birth_certificate,{dir:'ltr',maxlength:50})}${field('شماره تماس ۱','mobile',p.mobile,{required:isNew,dir:'ltr',mode:'tel',help:'شماره همراه اصلی؛ با ۰۹، بدون صفر، یا با +۹۸ پذیرفته می‌شود.'})}${field('شماره تماس ۲','landline',p.landline,{dir:'ltr',mode:'tel'})}${field('شماره تماس ۳','extra_phone',p.extra_phone,{dir:'ltr',mode:'tel'})}${select('مدرک تحصیلی','education',p.education,[['','انتخاب کنید'],...educations.map(value=>[value,value])])}${field('تاریخ تولد','birth_date',birthValue,{dir:'ltr',mode:'numeric',date:true,placeholder:birthHint,help:!p.birth_date&&p.birth_year?`در پروندهٔ قدیمی فقط سال ${num(p.birth_year)} ثبت شده؛ روز و ماه را در صورت اطلاع تکمیل کنید.`:''})}${kind==='student'?field('نام پدر','father_name',p.father_name,{maxlength:150}):''}${field('آدرس','address',p.address,{area:true,wide:true})}${field('ایمیل (اختیاری؛ برای بازیابی رمز)','email',p.email,{type:'email',dir:'ltr'})}${credentialFields}${id&&p.student_code?field('کد زبان‌آموزی','student_code',p.student_code,{readonly:true,dir:'ltr'}):''}${check('حساب فعال باشد','active',!!+p.active)}${family?`<h3 class="wide">زبان‌آموزان مرتبط با این خانواده</h3>${studentPicker(list,p.student_ids || [])}`:''}</div>`,async form=>{
       const d=formData(form); d.kind=kind; if(family)d.student_ids=picked();
       await saved(isNew?'people':`people/${p.id}`,d,res=>{if(res.student_code)toast(`${res.message || 'پرونده ذخیره شد.'} کد زبان‌آموزی: ${num(res.student_code)}`);return render();});
     },'ذخیرهٔ پرونده',true);
@@ -924,6 +943,35 @@
   function grantSecretaryModal(){
     if(!isManager())throw new Error('تعریف منشی فقط برای مدیر قابل دسترسی است.');
     modal('افزودن منشی از افراد موجود',field('کد ملی','national_id','',{required:true,dir:'ltr',mode:'numeric',maxlength:10}),form=>saved('secretary-access',formData(form),()=>render()),'افزودن دسترسی منشی');
+  }
+  async function teacherAccessModal(id){
+    if(!isManager())throw new Error('تغییر دسترسی معلم فقط برای مدیر مجاز است.');
+    const p=await api(`people/${id}`);
+    if(p.kind!=='teacher')throw new Error('پروندهٔ معلم پیدا نشد.');
+    const manager=S.boot.can_create_manager
+      ? check('دسترسی مدیر آموزشگاه','manager_access',!!+p.manager_access)
+      : '';
+    const password=manager&&p.manager_password_required
+      ? `<div class="wide" data-manager-password hidden>${field('رمز جدید معلم','manager_password','',{type:'password',dir:'ltr',autocomplete:'new-password',
+        help:'برای فعال‌کردن دسترسی مدیر، یک رمز متفاوت از کد ملی و نام کاربری وارد کنید.'})}</div>`
+      : '';
+    modal('دسترسی‌های معلم',`<p>${h(fullName(p))}</p><div class="nasr-form-grid">${manager}
+      ${check('دسترسی منشی','secretary_access',!!+p.secretary_access)}${password}</div>`,
+      form=>{
+        const values=formData(form),changes={};
+        for(const key of ['manager_access','secretary_access']){
+          if(typeof values[key]==='boolean' && values[key]!==!!+p[key])changes[key]=values[key];
+        }
+        if(changes.manager_access && values.manager_password)changes.manager_password=values.manager_password;
+        return saved(`people/${p.id}/staff-access`,changes);
+      },'ذخیرهٔ دسترسی‌ها');
+    const form=document.getElementById('nasr-modal-form');
+    const passwordField=form.querySelector('[data-manager-password]');
+    if(passwordField)form.elements.manager_access.addEventListener('change',()=>{
+      const enabled=form.elements.manager_access.checked;
+      passwordField.hidden=!enabled;
+      form.elements.manager_password.required=enabled;
+    });
   }
   function revokeSecretaryModal(id){
     if(!isManager())throw new Error('لغو دسترسی منشی فقط برای مدیر قابل دسترسی است.');
@@ -1247,6 +1295,7 @@
       if(action==='attendance')await attendanceModal(id);
       if(action==='new-person')await personModal(null,id);
       if(action==='grant-secretary')grantSecretaryModal();
+      if(action==='teacher-access')await teacherAccessModal(id);
       if(action==='revoke-secretary')revokeSecretaryModal(id);
       if(action==='edit-person')await personModal(id);
       if(action==='new-term')await termModal();

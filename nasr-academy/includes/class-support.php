@@ -127,29 +127,30 @@ final class Support {
         return sprintf('%04d-%02d-%02d',$y,$mo,$d);
     }
     public static function manager() {
-        if (current_user_can('manage_options')) { return true; }
-        if (!current_user_can('nasr_manage')) { return false; }
-        $p = self::profile();
-        return $p && empty($p['deleted_at']) && $p['kind'] === 'manager' && (int)$p['active'] === 1;
+        return self::selected_role()==='manager';
     }
     public static function profile($user_id = 0) {
         global $wpdb;
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table('people') . ' WHERE user_id=%d', $user_id ?: get_current_user_id()), ARRAY_A);
     }
     public static function available_roles() {
-        if (self::manager()) { return array('manager'); }
+        if (current_user_can('manage_options')) { return array('manager'); }
         $p = self::profile();
-        if (!$p || !empty($p['deleted_at']) || !(int)$p['active'] || !current_user_can('nasr_access')) { return array(); }
-        if (!in_array($p['kind'],array('teacher','student','family','secretary'),true)) { return array(); }
+        if (!$p || !empty($p['deleted_at']) || !(int)$p['active']) { return array(); }
+        if ($p['kind']==='manager') { return current_user_can('nasr_manage') ? array('manager') : array(); }
+        if (!current_user_can('nasr_access') || !in_array($p['kind'],array('teacher','student','family','secretary'),true)) { return array(); }
         $roles = $p['kind']==='secretary' ? array() : array($p['kind']);
         // A teacher keeps one WordPress account and one people record.  A
         // student code marks that same person as eligible for learner mode.
-        if ($p['kind'] === 'teacher' && !empty($p['student_code'])) { $roles[] = 'student'; }
+        if ($p['kind']==='teacher') {
+            if (!empty($p['student_code'])) { $roles[]='student'; }
+            if (!empty($p['manager_access'])) { $roles[]='manager'; }
+        }
         if (!empty($p['secretary_access'])) { $roles[] = 'secretary'; }
         return array_values(array_unique($roles));
     }
     public static function staff() {
-        return self::manager() || self::selected_role()==='secretary';
+        return in_array(self::selected_role(),array('manager','secretary'),true);
     }
     private static function stored_role_mode($roles) {
         if (count($roles) < 2 || !is_user_logged_in()) { return ''; }

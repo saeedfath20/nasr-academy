@@ -42,7 +42,7 @@ final class Password_Recovery {
             if ($ip_count>=8 || $id_count>=3) { return 'locked'; }
             set_transient($ip_key,$ip_count+1,15*MINUTE_IN_SECONDS);
             set_transient($id_key,$id_count+1,15*MINUTE_IN_SECONDS);
-            $person=$wpdb->get_row($wpdb->prepare('SELECT user_id,kind,active,deleted_at FROM '.Support::table('people').' WHERE national_id=%s',$national),ARRAY_A);
+            $person=$wpdb->get_row($wpdb->prepare('SELECT user_id,kind,active,deleted_at FROM '.Support::table('people').' WHERE national_id=%s AND manager_access=0',$national),ARRAY_A);
             if ($wpdb->last_error) { return 'failed'; }
             if (!$person || !(int)$person['active'] || !empty($person['deleted_at'])) { return 'not_found'; }
             $user=get_userdata((int)$person['user_id']);
