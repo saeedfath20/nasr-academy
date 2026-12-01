@@ -5,9 +5,8 @@ defined('ABSPATH') || exit;
 /**
  * Contract shared by Nasr Academy payment-gateway add-ons.
  *
- * Gateway add-ons are intentionally separate WordPress plugins. They register an
- * instance through the nasr_academy_payment_gateways filter and keep all API
- * credentials on the server.
+ * Add-ons register their adapters through the nasr_academy_payment_gateways
+ * filter. They keep all API credentials on the server.
  */
 abstract class Payment_Gateway {
     abstract public function id();
