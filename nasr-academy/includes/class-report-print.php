@@ -13,6 +13,7 @@ final class Report_Print {
 
     public static function issue($report) {
         if (!is_ssl()) { throw new Problem('باز کردن کارنامه به ارتباط HTTPS نیاز دارد.',400); }
+        $report['preferences']=array_intersect_key(Preferences::get(),array_flip(array('print_report_supervisor','print_report_manager')));
         $ticket=bin2hex(random_bytes(32));
         if (!set_transient(self::key($ticket),$report,180)) {
             throw new Problem('نشانی چاپ کارنامه آماده نشد. دوباره تلاش کنید.',503);
@@ -65,7 +66,8 @@ final class Report_Print {
     header{padding:12px 16px;text-align:center;background:#f4f6fb}
     header p{margin:0 0 8px}
     button{font:inherit;padding:5px 16px;background:#1f4b87;color:white;border:0;border-radius:6px;cursor:pointer}
-    @media screen{#nasr-report-card{margin:12px auto;zoom:var(--nasr-report-zoom,1)}}
+    #nasr-report-card{width:148mm}
+    @media screen{#nasr-report-card{margin:12px auto;zoom:var(--nasr-report-zoom,1)}#nasr-report-card .nasr-card-print+.nasr-card-print{margin-top:12px}}
     @media print{header{display:none}#nasr-report-card{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
     @page{size:A5 portrait;margin:0}
   </style>
@@ -77,7 +79,7 @@ final class Report_Print {
     <p id="nasr-report-message" role="status">در حال باز کردن کارنامه…</p>
     <button id="nasr-report-submit" type="button" hidden>چاپ یا ذخیرهٔ PDF</button>
   </header>
-  <main id="nasr-report-card" class="nasr-card-print" dir="ltr" lang="en" hidden></main>
+  <main id="nasr-report-card" dir="ltr" lang="en" hidden></main>
 </body>
 </html>
         <?php

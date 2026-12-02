@@ -26,6 +26,8 @@ final class API {
             '/updates'=>array('GET'=>'live_revision'),
             '/branches'=>array('GET'=>'branches'),
             '/reports'=>array('GET'=>'report'),
+            '/my-annual-grades'=>array('GET'=>'my_annual_grades'),
+            '/student-grades/term-print'=>array('POST'=>array('print_student_term_grades',false)),
             '/teacher-payroll'=>array('GET'=>'teacher_payroll','POST'=>'save_teacher_payroll'),
             // Serialize the grade gate and salary read with grade/class writes.
             '/my-salary'=>array('GET'=>array('my_salary',true)),
@@ -891,7 +893,6 @@ final class API {
         return Report_Print::issue(array(
             'class'=>array_intersect_key($class,array_flip(array('name','teacher_name','teacher_name_en','mid_max','final_max'))),
             'enrollment'=>array_intersect_key($enrollment,array_flip(array('first_name','last_name','first_name_en','last_name_en','grades'))),
-            'preferences'=>array_intersect_key(Preferences::get(),array_flip(array('print_report_supervisor','print_report_manager'))),
         ));
     }
     private static function grades($e,$c) {
