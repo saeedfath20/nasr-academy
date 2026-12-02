@@ -366,6 +366,11 @@ body.nasr-portal{margin:0;background:#f5f6fa!important;color:#26324a!important}b
 
 /* Learner report cards group all class grades by term. */
 #nasr-app .nasr-student-grade-report{text-align:left}
+#nasr-app .nasr-card-preview{width:min(100%,148mm);aspect-ratio:148 / 209.9;container-type:inline-size;margin:12px auto;background:#fff;box-shadow:0 0 0 1px var(--line)}
+@supports(width:1cqw){#nasr-app .nasr-card-preview{--nasr-card-point:.23836cqw}}
+#nasr-app .nasr-card-preview .nasr-card-field{overflow:hidden}
+#nasr-app .nasr-history-card{margin-block:18px 22px}
+#nasr-app .nasr-history-card-picker{max-width:36rem;margin-block-end:12px}
 #nasr-app .nasr-student-grade-term{margin-top:24px}
 #nasr-app .nasr-student-grade-term h4{font-size:20px;margin:0 0 8px;font-weight:800}
 #nasr-app .nasr-student-grade-branch{margin-bottom:12px;color:#657791}

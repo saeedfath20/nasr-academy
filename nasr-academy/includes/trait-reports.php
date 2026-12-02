@@ -296,7 +296,7 @@ trait Reports {
             CASE WHEN TRIM(CONCAT(teacher.first_name_en,' ',teacher.last_name_en))<>'' THEN TRIM(CONCAT(teacher.first_name_en,' ',teacher.last_name_en)) ELSE TRIM(CONCAT(teacher.first_name,' ',teacher.last_name)) END teacher_name,
             e.listening,e.speaking,e.reading,e.writing,CASE WHEN $skills THEN ROUND(e.listening+e.speaking+e.reading+e.writing,1) ELSE NULL END classwork,
             e.midterm,e.final_exam,CASE WHEN $complete THEN ROUND(e.listening+e.speaking+e.reading+e.writing+e.midterm+e.final_exam,1) ELSE NULL END total,
-            c.mid_max,c.final_max,40+c.mid_max+c.final_max total_max,e.feedback,
+            c.mid_max,c.final_max,40+c.mid_max+c.final_max total_max,e.feedback,e.grade_result result,e.grade_updated_at updated_at,
             CASE WHEN $complete THEN 'Complete' WHEN $recorded THEN 'Incomplete' ELSE 'Not recorded' END grade_status,
             CASE WHEN e.active=1 THEN 'Active' ELSE 'Withdrawn / Archived' END enrollment_status
             FROM $E e JOIN $C c ON c.id=e.class_id JOIN $T t ON t.id=c.term_id JOIN $P student ON student.user_id=e.student_id AND student.deleted_at IS NULL JOIN $P teacher ON teacher.user_id=c.teacher_id LEFT JOIN $B b ON b.id=t.branch_id
@@ -313,6 +313,7 @@ trait Reports {
         }
         unset($column);
         $name=trim($student['first_name_en'].' '.$student['last_name_en']);
+        $out['student']=array_intersect_key($student,array_flip(array('first_name','last_name','first_name_en','last_name_en')));
         $out['metadata']=array(array('label'=>'Student','value'=>$name ?: trim($student['first_name'].' '.$student['last_name'])),array('label'=>'Student ID','value'=>$student['student_code'],'type'=>'number_en'));
         if ($r['q']) $out['metadata'][]=array('label'=>'Search','value'=>self::text(array('q'=>$r['q']),'q',false,150));
         $out['export_columns']=self::report_columns(array('term_name'=>'Term','term_code'=>'Term Code','branch_name'=>'Branch'));

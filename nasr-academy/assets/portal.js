@@ -394,13 +394,17 @@
     const res=await api('classes',undefined,{page:S.page,q:S.q,branch_id:canManage()?S.branchId:'',term_id:S.classTermId});
     return `${sectionHead(isStaff()?'کلاس‌ها':'کلاس‌ها و کارنامه','',canManage()?`<div class="nasr-actions">${button('افزودن گروهی از کلاس قبلی','bulk-enroll','','soft','people')}${button('تعریف کلاس','new-class','','primary','plus')}</div>`:'')}<section class="nasr-panel nasr-class-list">${termFilter}${searchForm('جست‌وجوی نام کلاس یا ترم')}${res.items.length?`<div class="nasr-class-grid">${res.items.map((c,i)=>`<a href="#classes/${c.id}" class="nasr-class-card accent-${i%3}"><div class="nasr-card-top"><span class="nasr-class-letter">${icon('book')}</span>${badge(+c.active?'success':'neutral',+c.active?'فعال':'بایگانی')}</div><span class="nasr-eyebrow">${h(c.term_name)}</span><h3>${h(c.name)}</h3><p>${icon('teacher')}${h(c.teacher_name)}</p><div class="nasr-card-dates"><span>شروع <b>${date(c.start_date)}</b></span><span>پایان <b>${date(c.end_date)}</b></span></div><div class="nasr-card-bottom"><span>${c.student_count!==undefined&&c.student_count!==null?`${num(c.student_count)} زبان‌آموز`:h(classSchedule(c) || 'مشاهدهٔ جزئیات و کارنامه')}</span>${icon('arrow')}</div></a>`).join('')}</div>${pager(res)}`:empty('هنوز کلاسی برای نمایش وجود ندارد','')}</section>`;
   }
-  function gradeStrip(e,c) {
-    const g=e.grades;
-    const score=v=>v===null || v===undefined?'Not graded':numEN(v);
-    return `<div class="nasr-grade-grid">${Object.entries(gradeNames).map(([key,label])=>`<div class="nasr-grade"><span>${label}</span><strong>${score(g[key])}<small> / ${numEN(key==='midterm'?c.mid_max:key==='final_exam'?c.final_max:10)}</small></strong></div>`).join('')}<div class="nasr-grade classwork"><span>Classwork</span><strong>${score(g.classwork)}<small> / 40</small></strong></div><div class="nasr-grade total"><span>Total Score</span><strong>${score(g.total)}<small> / ${numEN(g.total_max)}</small></strong></div></div>${g.total===null?`<p class="nasr-muted">${g.version?'Incomplete grades':'No grades have been recorded yet.'}</p>`:''}${g.feedback?`<div class="nasr-feedback"><b>Teacher Feedback</b><p dir="auto">${h(g.feedback).replace(/\n/g,'<br>')}</p></div>`:''}${g.updated_at?`<small class="nasr-muted">Last updated: ${h(dateEN(g.updated_at))}</small>`:''}`;
-  }
   function reportCard(e,c){
-    return `<div class="nasr-report-inner nasr-english-report" data-report="${e.id}" lang="en" dir="ltr">${sectionHead('Report Card',englishName(e) || fullName(e),button('Print Report Card','print-report',e.id,'text','print'))}<div class="nasr-report-metadata">${[['Student ID',numEN(e.student_code)],['Class',c.name],['Term',c.term_name],['Teacher',c.teacher_name_en || c.teacher_name],['Midterm Date',dateEN(c.mid_date)],['Final Exam Date',dateEN(c.final_date)]].map(([label,value])=>`<div><span>${h(label)}</span><strong dir="auto">${h(value)}</strong></div>`).join('')}</div>${!+e.active?'<p class="nasr-alert">This enrollment is withdrawn or archived.</p>':''}${gradeStrip(e,c)}</div>`;
+    const g=e.grades;
+    const meta=[['Student ID',numEN(e.student_code)],['Term',c.term_name],['Midterm Date',dateEN(c.mid_date)],['Final Exam Date',dateEN(c.final_date)]];
+    return `<div class="nasr-report-inner nasr-english-report" data-report="${e.id}" lang="en" dir="ltr">
+      ${sectionHead('Report Card','',button('Print Report Card','print-report',e.id,'soft','print'))}
+      ${!+e.active?'<p class="nasr-alert">This enrollment is withdrawn or archived.</p>':''}
+      ${extras.renderReportPreview({class:c,enrollment:e})}
+      ${g.total===null?`<p class="nasr-muted">${g.version?'Incomplete grades':'No grades have been recorded yet.'}</p>`:''}
+      <div class="nasr-report-metadata">${meta.map(([label,value])=>`<div><span>${h(label)}</span><strong dir="auto">${h(value)}</strong></div>`).join('')}</div>
+      ${g.feedback?`<div class="nasr-feedback"><b>Teacher Feedback</b><p dir="auto">${h(g.feedback).replace(/\n/g,'<br>')}</p></div>`:''}
+    </div>`;
   }
   const receiptButton=p=>p.status==='success'?button('نمایش رسید پرداخت','payment-receipt',p.id,'text'):'';
   async function paymentReceipt(id){
@@ -489,12 +493,41 @@
     const rows=await api('branches');
     return sectionHead('شعبه','',link('تعریف و ویرایش شعبه‌ها','settings','primary'))+`<section class="nasr-panel"><div class="nasr-class-grid">${rows.map(b=>`<article class="nasr-class-card"><h3>${h(b.name)}</h3><p>${num(b.term_count)} ترم</p>${badge(+b.active?'success':'neutral',+b.active?'فعال':'غیرفعال')}<div class="nasr-actions">${button('ترم‌های این شعبه','choose-branch',b.id,'soft','calendar')}</div></article>`).join('') || empty('هنوز شعبه‌ای تعریف نشده','')}</div><div class="nasr-actions">${button('همهٔ شعبه‌ها','choose-branch','','text')}${button('ترم‌های بدون شعبه','choose-branch','0','text')}</div></section>`;
   }
-  const reportLive={timer:null,controller:null,token:0,context:null};
+  const reportLive={timer:null,controller:null,token:0,context:null,cardEnrollment:''};
+  function historyCardData(data,row){
+    return {
+      class:{id:row.class_id,name:row.class_name,teacher_name:row.teacher_name,mid_max:row.mid_max,final_max:row.final_max},
+      enrollment:{...data.student,id:row.id,grades:row},
+    };
+  }
+  function historyCardSheet(data,row){
+    return sectionHead(row.class_name,row.term_name,button('چاپ کارنامه','print-report',row.id,'soft','print'))+
+      extras.renderReportPreview(historyCardData(data,row));
+  }
+  function historyCardPreview(data){
+    if(!data.student || !data.items.length)return '';
+    const row=data.items.find(item=>String(item.id)===reportLive.cardEnrollment) || data.items[0];
+    const picker=data.items.length>1
+      ? `<div class="nasr-history-card-picker">${select('کلاس کارنامه','report_card_enrollment',row.id,data.items.map(item=>[item.id,`${item.class_name} · ${item.term_name}`]))}</div>`
+      : '';
+    return `<section class="nasr-history-card" aria-label="کارنامهٔ کلاس">${picker}<div data-history-card>${historyCardSheet(data,row)}</div></section>`;
+  }
+  function currentReportCard(id){
+    const data=S.view==='reports'?S.report?.data:null;
+    if(data?.layout==='student_grades' && data.student){
+      const row=data.items.find(item=>+item.id===+id);
+      if(row)return historyCardData(data,row);
+    }
+    if(S.view==='classes' && +S.routeId===+S.detail?.class?.id){
+      return {class:S.detail.class,enrollment:S.detail.enrollments.find(e=>+e.id===+id)};
+    }
+    return {};
+  }
   function reportResult(data,context){
     const actions=`<div class="nasr-actions">${button('خروجی CSV کل نتایج','export-report','','soft')}${button('چاپ کل نتایج / PDF','print-list-report','','soft','print')}</div>`;
     if(data.layout==='teacher_pay_detail')return `${actions}${teacherPayReport(data)}${data.pages>1?pager(data):''}`;
     if(data.layout==='comprehensive_class')return `${actions}${comprehensiveClassReport(data)}${data.pages>1?pager(data):''}`;
-    if(data.layout==='student_grades')return `${actions}${studentGradesReport(data)}${data.pages>1?pager(data):''}`;
+    if(data.layout==='student_grades')return `${historyCardPreview(data)}${actions}${studentGradesReport(data)}${data.pages>1?pager(data):''}`;
     return `<h3>${h(data.title)}</h3>${data.metadata?.length?reportMetadata(data):`<p class="nasr-muted">${h(context)}</p>`}${reportSummary(data)}${actions}${data.items.length?reportTable(data)+pager(data):empty('موردی یافت نشد','')}`;
   }
   function scheduleReportSearch(value){
@@ -502,12 +535,13 @@
     clearTimeout(reportLive.timer);reportLive.controller?.abort();const token=++reportLive.token;
     reportLive.context=ctx;S.reportFilters[S.view].q=value;S.page=1;S.report=null;
     const target=document.getElementById('nasr-report-result');if(!target)return;
-    target.setAttribute('aria-busy','true');target.querySelectorAll('button').forEach(x=>x.disabled=true);
+    target.setAttribute('aria-busy','true');target.querySelectorAll('button,select').forEach(x=>x.disabled=true);
     reportLive.timer=setTimeout(async()=>{
       const controller=new AbortController();reportLive.controller=controller;const query={...ctx.query,q:value};
       try{const data=await api('reports',undefined,{...query,page:1,per_page:25},{signal:controller.signal});
         if(token!==reportLive.token || !target.isConnected)return;
         const context=reportContext(query,S.reportOptions);S.report={query,data,context};reportLive.context=S.report;target.innerHTML=reportResult(data,context);
+        extras.observeReportCards();
       }catch(e){if(e.name!=='AbortError' && token===reportLive.token && target.isConnected)target.innerHTML=empty('جست‌وجو انجام نشد',e.message,button('تلاش دوباره','retry','','soft'));}
       finally{if(token===reportLive.token && target.isConnected)target.setAttribute('aria-busy','false');}
     },300);
@@ -1269,7 +1303,7 @@
       if(action==='add-branch-row'){document.getElementById('nasr-branch-rows').insertAdjacentHTML('beforeend',branchEditorRow({}));return;}
       if(action==='remove-branch-row'){el.closest('[data-branch-row]')?.remove();return;}
       if(action==='choose-branch'){S.branchId=id;S.page=1;S.terms=[];S.reportFilters={};shell();if(location.hash==='#terms')await render();else location.hash='terms';return;}
-      if(action==='print-report')return await extras.printIndividual(id);
+      if(action==='print-report')return await extras.printIndividual(currentReportCard(id));
       if(action==='payment-receipt')return await paymentReceipt(id);
       if(bulkCopy && action.startsWith('copy-')){
         if(bulkCopy.saving)return;
@@ -1322,6 +1356,16 @@
   root.addEventListener('change',event=>{
     if(event.target.closest('select'))event.stopPropagation();
     const control=event.target;
+    if(control.name==='report_card_enrollment'){
+      const data=S.report?.data,target=root.querySelector('[data-history-card]');
+      const row=data?.layout==='student_grades'?data.items.find(item=>String(item.id)===control.value):null;
+      if(row && target){
+        reportLive.cardEnrollment=control.value;
+        target.innerHTML=historyCardSheet(data,row);
+        extras.observeReportCards();
+      }
+      return;
+    }
     if(control.name==='salary_term'){S.salaryTermId=control.value;render();return;}
     if(control.name==='payment_branch'){S.paymentFilters={branch_id:control.value,term_id:''};S.page=1;render();return;}
     if(control.name==='payment_term'){S.paymentFilters.term_id=control.value;S.page=1;render();return;}
