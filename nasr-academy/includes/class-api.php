@@ -27,7 +27,7 @@ final class API {
             '/branches'=>array('GET'=>'branches'),
             '/reports'=>array('GET'=>'report'),
             '/my-annual-grades'=>array('GET'=>'my_annual_grades'),
-            '/student-grades/term-print'=>array('POST'=>array('print_student_term_grades',false)),
+            '/student-grades/class-print'=>array('POST'=>array('print_class_report_cards',false)),
             '/teacher-payroll'=>array('GET'=>'teacher_payroll','POST'=>'save_teacher_payroll'),
             // Serialize the grade gate and salary read with grade/class writes.
             '/my-salary'=>array('GET'=>array('my_salary',true)),
@@ -858,7 +858,7 @@ final class API {
         $where=$wpdb->prepare('e.class_id=%d AND e.deleted_at IS NULL AND p.deleted_at IS NULL',$class_id);
         if ($enrollment_id) { $where.=$wpdb->prepare(' AND e.id=%d',$enrollment_id); }
         if (!$staff_view) { $where.=' AND '.self::student_scope(); }
-        return $wpdb->get_results('SELECT e.*,p.first_name,p.last_name,p.first_name_en,p.last_name_en,p.student_code FROM '.Support::table('enrollments').' e JOIN '.Support::table('people').' p ON p.user_id=e.student_id WHERE '.$where.' ORDER BY p.last_name,p.first_name',ARRAY_A);
+        return $wpdb->get_results('SELECT e.*,p.first_name,p.last_name,p.first_name_en,p.last_name_en,p.student_code FROM '.Support::table('enrollments').' e JOIN '.Support::table('people').' p ON p.user_id=e.student_id WHERE '.$where.' ORDER BY p.last_name,p.first_name,e.id',ARRAY_A);
     }
     private static function class_detail($r) {
         global $wpdb;
@@ -886,14 +886,19 @@ final class API {
         list($class,$staff_view)=self::class_view($r['id']);
         $rows=self::class_enrollments($class['id'],$staff_view,$id);
         self::need(!empty($rows),'کارنامهٔ این ثبت‌نام در دسترس نیست.',404);
-        $enrollment=$rows[0];
+        return Report_Print::issue(array(
+            'class'=>self::report_card_class($class),
+            'enrollment'=>self::report_card_enrollment($rows[0],$class),
+        ));
+    }
+    private static function report_card_class($class) {
+        return array_intersect_key($class,array_flip(array('name','teacher_name','teacher_name_en','mid_max','final_max')));
+    }
+    private static function report_card_enrollment($enrollment,$class) {
         $enrollment['grades']=array_intersect_key(self::grades($enrollment,$class),array_flip(array(
             'listening','speaking','reading','writing','midterm','final_exam','classwork','total','total_max','result','updated_at'
         )));
-        return Report_Print::issue(array(
-            'class'=>array_intersect_key($class,array_flip(array('name','teacher_name','teacher_name_en','mid_max','final_max'))),
-            'enrollment'=>array_intersect_key($enrollment,array_flip(array('first_name','last_name','first_name_en','last_name_en','grades'))),
-        ));
+        return array_intersect_key($enrollment,array_flip(array('first_name','last_name','first_name_en','last_name_en','grades')));
     }
     private static function grades($e,$c) {
         $g=array('version'=>(int)$e['grade_version'],'updated_at'=>$e['grade_updated_at'],'feedback'=>$e['feedback'],'result'=>$e['grade_result'] ?? '');

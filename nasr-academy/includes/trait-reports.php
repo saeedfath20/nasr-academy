@@ -159,7 +159,10 @@ trait Reports {
         if ($type==='comprehensive_class') { return self::comprehensive_class_report($r); }
         if ($type==='attendance') { return self::attendance_report($r); }
         if ($type==='class_grades') { return self::class_grades_report($r); }
-        if ($type==='student_grades') { return self::student_grades_report($r); }
+        if ($type==='student_grades') {
+            if ($r['history_period']!=='year' && Support::manager()) { return self::class_report_cards($r); }
+            return self::student_grades_report($r);
+        }
         if ($type==='ungraded_students') { return self::ungraded_students_report($r); }
         if ($type==='growth') { return self::growth_report($r); }
         if ($type==='teacher_pay') { return self::teacher_pay_detail($r); }
@@ -293,21 +296,48 @@ trait Reports {
         $query->set_query_params(array('type'=>'student_grades','history_period'=>'year','student_id'=>get_current_user_id(),'year'=>$r['year']));
         return self::student_grades_report($query);
     }
-    private static function print_student_term_grades($r) {
+    private static function class_report_enrollments($filters) {
+        global $wpdb;
         self::manager_only();
-        $body=self::body($r);
-        self::need(isset($body['term_id']) && $body['term_id']!=='','ترم را انتخاب کنید.');
-        $query=new \WP_REST_Request('GET','/nasr/v1/reports');
-        $query->set_query_params(array('type'=>'student_grades')+array_intersect_key($body,array_flip(array('student_id','term_id','branch_id','year','q'))));
-        $report=self::student_grades_report($query);
-        self::need($report['items'],'کارنامه‌ای برای چاپ وجود ندارد.',404);
+        self::need(!empty($filters['term_id']) && !empty($filters['class_id']),'ابتدا ترم و سپس کلاس را انتخاب کنید.');
+        $term_id=self::valid(Support::number($filters['term_id'],1,PHP_INT_MAX),'ترم');
+        $class_id=self::valid(Support::number($filters['class_id'],1,PHP_INT_MAX),'کلاس');
+        list($class,$staff_view)=self::class_view($class_id);
+        self::need((int)$class['term_id']===$term_id,'کلاس انتخاب‌شده متعلق به این ترم نیست.');
+        $rows=self::class_enrollments($class_id,$staff_view);
+        self::need(is_array($rows) && !$wpdb->last_error,'بازیابی کارنامه‌های کلاس انجام نشد.',500);
+        return array($class,$rows);
+    }
+    private static function class_report_cards($r) {
+        list($class,$rows)=self::class_report_enrollments($r);
+        $items=array();
+        foreach ($rows as $row) {
+            $enrollment=self::report_card_enrollment($row,$class);
+            $scores=$enrollment['grades'];
+            unset($enrollment['grades']);
+            $items[]=array(
+                'id'=>$row['id'], 'student_code'=>$row['student_code'],
+                'student_name'=>trim($row['first_name'].' '.$row['last_name']),
+                'english_name'=>trim($row['first_name_en'].' '.$row['last_name_en']),
+            )+$enrollment+$scores;
+        }
+        $columns=array('student_name'=>'نام و نام خانوادگی','english_name'=>'English Name','student_code'=>'کد زبان‌آموز|number_en');
+        $labels=Preferences::student_grade_columns();
+        foreach (array('listening','speaking','reading','writing','classwork','midterm','final_exam','total') as $key) $columns[$key]=$labels[$key].'|number_en';
+        $columns['result']=$labels['result'];
+        return array(
+            'layout'=>'class_report_cards','title'=>'کارنامه‌های کلاس','columns'=>self::report_columns($columns),'empty_cells'=>true,
+            'class'=>self::report_card_class($class)+array('id'=>$class['id'],'term_name'=>$class['term_name']),
+            'items'=>$items,'total'=>count($items),'page'=>1,'pages'=>1,
+        );
+    }
+    private static function print_class_report_cards($r) {
+        list($class,$rows)=self::class_report_enrollments(self::body($r));
+        self::need($rows,'کارنامه‌ای برای چاپ وجود ندارد.',404);
+        $card_class=self::report_card_class($class);
         $cards=array();
-        $grade_keys=array_flip(array('listening','speaking','reading','writing','midterm','final_exam','classwork','total','total_max','result','updated_at'));
-        foreach ($report['items'] as $row) {
-            $cards[]=array(
-                'class'=>array('name'=>$row['class_name'],'teacher_name'=>$row['teacher_name'],'mid_max'=>$row['mid_max'],'final_max'=>$row['final_max']),
-                'enrollment'=>$report['student']+array('grades'=>array_intersect_key($row,$grade_keys)),
-            );
+        foreach ($rows as $row) {
+            $cards[]=array('class'=>$card_class,'enrollment'=>self::report_card_enrollment($row,$class));
         }
         return Report_Print::issue(array('cards'=>$cards));
     }
@@ -318,12 +348,10 @@ trait Reports {
         self::need($student && empty($student['deleted_at']) && ($student['kind']==='student' || ($student['kind']==='teacher' && !empty($student['student_code']))),'زبان‌آموز معتبر نیست.',404);
         $annual=$r['history_period']==='year';
         $scope=new \WP_REST_Request('GET','/nasr/v1/reports');
-        $term_cards=false;
         if (!$annual) {
             foreach (array('branch_id','term_id','year') as $key) $scope->set_param($key,$r[$key]);
             if ($r['term_id']!==null && $r['term_id']!=='') {
                 self::row('terms',self::valid(Support::number($r['term_id'],1,PHP_INT_MAX),'ترم'));
-                $term_cards=Support::manager();
             }
         }
         $where=self::report_filter($scope).$wpdb->prepare(' AND e.student_id=%d AND e.deleted_at IS NULL',$uid);
@@ -349,7 +377,7 @@ trait Reports {
         // Include term labels in AJAX search without repeating them in every displayed row.
         $search_pairs=array('term_name'=>'Term','term_code'=>'Term Code','branch_name'=>'Branch')+$pairs;
         $title=$annual?'Annual Student Grade Report':'Student Grade Report Card';
-        $out=self::report_result($sql,$search_pairs,$title,$r,array(),'',$annual || $term_cards);
+        $out=self::report_result($sql,$search_pairs,$title,$r,array(),'',$annual);
         $out['columns']=self::report_columns($pairs);
         foreach ($out['columns'] as &$column) {
             $max_keys=array('midterm'=>'mid_max','final_exam'=>'final_max','total'=>'total_max');
@@ -364,7 +392,6 @@ trait Reports {
         $out['export_columns']=self::report_columns(array('term_name'=>'Term','term_code'=>'Term Code','branch_name'=>'Branch'));
         $out['layout']='student_grades';$out['direction']='ltr';$out['empty_cells']=true;
         $out['history_period']=$annual?'year':'term';
-        $out['term_cards']=$term_cards;
         return $out;
     }
     private static function grade_label($value) {
