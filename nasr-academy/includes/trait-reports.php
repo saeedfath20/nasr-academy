@@ -89,9 +89,12 @@ trait Reports {
         Support::audit('attendance_saved','class',$c['id'],array('session_no'=>$n,'session_date'=>$day,'version'=>$version+1,'rows'=>$b['rows']));
         return array('message'=>'حضور و غیاب ذخیره شد.','version'=>$version+1);
     }
-    private static function report_year($raw) {
+    private static function report_year($raw,$academic_history=false) {
         $jalali=Support::settings()['calendar']==='jalali';
-        $y=self::valid(Support::number($raw,$jalali?1399:2020,$jalali?1498:2199),'سال');
+        // Historical terms can have been saved under either calendar setting.
+        $min=$academic_history?($jalali?1178:1800):($jalali?1399:2020);
+        $max=$academic_history?($jalali?1579:2200):($jalali?1498:2199);
+        $y=self::valid(Support::number($raw,$min,$max),'سال');
         if ($jalali) {
             return array(vsprintf('%04d-%02d-%02d',Support::jalali_to_gregorian($y,1,1)),vsprintf('%04d-%02d-%02d',Support::jalali_to_gregorian($y+1,1,1)));
         }
@@ -112,7 +115,7 @@ trait Reports {
         foreach ($pairs as $key=>$label) { $parts=explode('|',$label); $out[]=array('key'=>$key,'label'=>$parts[0],'type'=>$parts[1] ?? 'text'); }
         return $out;
     }
-    private static function report_result($sql,$pairs,$title,$r,$summary=array(),$note='') {
+    private static function report_result($sql,$pairs,$title,$r,$summary=array(),$note='',$all_rows=false) {
         global $wpdb;
         $q=trim(self::text(array('q'=>$r['q'] ?? ''),'q',false,150));
         if($q!==''){
@@ -139,7 +142,13 @@ trait Reports {
                 if(in_array($r['type'],array('teacher_pay','teacher_history'),true))$summary[1]['value']=$wpdb->get_var('SELECT COALESCE(SUM(net IS NULL),0) FROM ('.$sql.') nasr_missing_sum');
             }
         }
-        $result=self::paged($sql,'SELECT COUNT(*) FROM ('.$sql.') nasr_report_count',$r);
+        if ($all_rows) {
+            $items=$wpdb->get_results($sql,ARRAY_A);
+            self::need(is_array($items),'بازیابی گزارش انجام نشد.',500);
+            $result=array('items'=>$items,'total'=>count($items),'page'=>1,'pages'=>1);
+        } else {
+            $result=self::paged($sql,'SELECT COUNT(*) FROM ('.$sql.') nasr_report_count',$r);
+        }
         self::need(!$wpdb->last_error,'بازیابی گزارش انجام نشد.',500);
         return array_merge($result,array('title'=>$title,'columns'=>self::report_columns($pairs),'summary'=>$summary,'note'=>''));
     }
@@ -278,16 +287,50 @@ trait Reports {
         $out['metadata']=$metadata;
         return $out;
     }
+    private static function my_annual_grades($r) {
+        self::need(Support::role()==='student','این بخش فقط در دسترس زبان‌آموز است.',403);
+        $query=new \WP_REST_Request('GET','/nasr/v1/reports');
+        $query->set_query_params(array('type'=>'student_grades','history_period'=>'year','student_id'=>get_current_user_id(),'year'=>$r['year']));
+        return self::student_grades_report($query);
+    }
+    private static function print_student_term_grades($r) {
+        self::manager_only();
+        $body=self::body($r);
+        self::need(isset($body['term_id']) && $body['term_id']!=='','ترم را انتخاب کنید.');
+        $query=new \WP_REST_Request('GET','/nasr/v1/reports');
+        $query->set_query_params(array('type'=>'student_grades')+array_intersect_key($body,array_flip(array('student_id','term_id','branch_id','year','q'))));
+        $report=self::student_grades_report($query);
+        self::need($report['items'],'کارنامه‌ای برای چاپ وجود ندارد.',404);
+        $cards=array();
+        $grade_keys=array_flip(array('listening','speaking','reading','writing','midterm','final_exam','classwork','total','total_max','result','updated_at'));
+        foreach ($report['items'] as $row) {
+            $cards[]=array(
+                'class'=>array('name'=>$row['class_name'],'teacher_name'=>$row['teacher_name'],'mid_max'=>$row['mid_max'],'final_max'=>$row['final_max']),
+                'enrollment'=>$report['student']+array('grades'=>array_intersect_key($row,$grade_keys)),
+            );
+        }
+        return Report_Print::issue(array('cards'=>$cards));
+    }
     private static function student_grades_report($r) {
         global $wpdb;
         $uid=self::valid(Support::number($r['student_id'],1,PHP_INT_MAX),'زبان‌آموز');
         $student=Support::profile($uid);
         self::need($student && empty($student['deleted_at']) && ($student['kind']==='student' || ($student['kind']==='teacher' && !empty($student['student_code']))),'زبان‌آموز معتبر نیست.',404);
-        // Only visible filters apply to a learner's complete academic history.
+        $annual=$r['history_period']==='year';
         $scope=new \WP_REST_Request('GET','/nasr/v1/reports');
-        foreach (array('branch_id','term_id','year') as $key) $scope->set_param($key,$r[$key]);
-        if ($r['term_id']!==null && $r['term_id']!=='') self::row('terms',self::valid(Support::number($r['term_id'],1,PHP_INT_MAX),'ترم'));
+        $term_cards=false;
+        if (!$annual) {
+            foreach (array('branch_id','term_id','year') as $key) $scope->set_param($key,$r[$key]);
+            if ($r['term_id']!==null && $r['term_id']!=='') {
+                self::row('terms',self::valid(Support::number($r['term_id'],1,PHP_INT_MAX),'ترم'));
+                $term_cards=Support::manager();
+            }
+        }
         $where=self::report_filter($scope).$wpdb->prepare(' AND e.student_id=%d AND e.deleted_at IS NULL',$uid);
+        if ($annual) {
+            list($start,$end)=self::report_year($r['year'],true);
+            $where.=$wpdb->prepare(' AND t.start_date>=%s AND t.start_date<%s',$start,$end);
+        }
         $E=Support::table('enrollments');$C=Support::table('classes');$T=Support::table('terms');$P=Support::table('people');$B=Support::table('branches');
         $skills='e.listening IS NOT NULL AND e.speaking IS NOT NULL AND e.reading IS NOT NULL AND e.writing IS NOT NULL';
         $complete=$skills.' AND e.midterm IS NOT NULL AND e.final_exam IS NOT NULL';
@@ -305,7 +348,8 @@ trait Reports {
         foreach (array('listening','speaking','reading','writing','classwork','midterm','final_exam','total') as $key) $pairs[$key].='|number_en';
         // Include term labels in AJAX search without repeating them in every displayed row.
         $search_pairs=array('term_name'=>'Term','term_code'=>'Term Code','branch_name'=>'Branch')+$pairs;
-        $out=self::report_result($sql,$search_pairs,'Student Grade Report Card',$r);
+        $title=$annual?'Annual Student Grade Report':'Student Grade Report Card';
+        $out=self::report_result($sql,$search_pairs,$title,$r,array(),'',$annual || $term_cards);
         $out['columns']=self::report_columns($pairs);
         foreach ($out['columns'] as &$column) {
             $max_keys=array('midterm'=>'mid_max','final_exam'=>'final_max','total'=>'total_max');
@@ -315,9 +359,12 @@ trait Reports {
         $name=trim($student['first_name_en'].' '.$student['last_name_en']);
         $out['student']=array_intersect_key($student,array_flip(array('first_name','last_name','first_name_en','last_name_en')));
         $out['metadata']=array(array('label'=>'Student','value'=>$name ?: trim($student['first_name'].' '.$student['last_name'])),array('label'=>'Student ID','value'=>$student['student_code'],'type'=>'number_en'));
+        if ($annual) $out['metadata'][]=array('label'=>'Year','value'=>trim(Support::digits($r['year'])));
         if ($r['q']) $out['metadata'][]=array('label'=>'Search','value'=>self::text(array('q'=>$r['q']),'q',false,150));
         $out['export_columns']=self::report_columns(array('term_name'=>'Term','term_code'=>'Term Code','branch_name'=>'Branch'));
         $out['layout']='student_grades';$out['direction']='ltr';$out['empty_cells']=true;
+        $out['history_period']=$annual?'year':'term';
+        $out['term_cards']=$term_cards;
         return $out;
     }
     private static function grade_label($value) {

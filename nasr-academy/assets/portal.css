@@ -371,6 +371,9 @@ body.nasr-portal{margin:0;background:#f5f6fa!important;color:#26324a!important}b
 #nasr-app .nasr-card-preview .nasr-card-field{overflow:hidden}
 #nasr-app .nasr-history-card{margin-block:18px 22px}
 #nasr-app .nasr-history-card-picker{max-width:36rem;margin-block-end:12px}
+#nasr-app .nasr-term-report-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+#nasr-app .nasr-term-report-cards .nasr-history-card{min-width:0}
+#nasr-app .nasr-annual-grades-link{margin-block-start:12px}
 #nasr-app .nasr-student-grade-term{margin-top:24px}
 #nasr-app .nasr-student-grade-term h4{font-size:20px;margin:0 0 8px;font-weight:800}
 #nasr-app .nasr-student-grade-branch{margin-bottom:12px;color:#657791}

@@ -17,6 +17,10 @@ window.NasrReportCard = (function () {
     .nasr-card-score {left:57.6%;width:20.55%;height:2.13%;font:700 calc(9 * var(--nasr-card-point,1pt))/1.1 Arial,sans-serif;text-align:right;font-variant-numeric:tabular-nums;}
     .nasr-card-check {position:absolute;top:28.55%;width:2.15%;height:1.5%;display:grid;place-items:center;font:900 calc(11 * var(--nasr-card-point,1pt))/1 Arial,sans-serif;}
     .nasr-card-total {left:34.2%;top:80.88%;width:32.5%;height:1.95%;text-align:center;font:700 calc(10.5 * var(--nasr-card-point,1pt))/1.12 Arial,sans-serif;}
+    @media print {
+      .nasr-card-print {break-inside:avoid;break-after:page;}
+      .nasr-card-print:last-child {break-after:auto;}
+    }
   `;
   function fitFields(container){
     for(const field of container.querySelectorAll('.nasr-card-field')){
@@ -28,7 +32,8 @@ window.NasrReportCard = (function () {
     }
   }
   function prepare(doc){
-    if(!doc.querySelector('.nasr-card-background')?.naturalWidth)throw new Error('Report card template failed to load');
+    const backgrounds=[...doc.querySelectorAll('.nasr-card-background')];
+    if(!backgrounds.length || backgrounds.some(image=>!image.naturalWidth))throw new Error('Report card template failed to load');
     fitFields(doc);
   }
   function render({class:c,enrollment:e,preferences:p},assets){
@@ -58,7 +63,10 @@ window.NasrReportCard = (function () {
       ${field('Manager',manager,63.06,87.70,21.5,false)}
     </article>`;
   }
-  return {css,render,fitFields,prepare};
+  function pages(cards,preferences,assets){
+    return cards.map(card=>`<div class="nasr-card-print">${render({...card,preferences},assets)}</div>`).join('');
+  }
+  return {css,render,pages,fitFields,prepare};
 })();
 
 window.NasrFeatures = function (A) {
@@ -149,19 +157,22 @@ window.NasrFeatures = function (A) {
   function renderReportPreview(data){
     return `<div class="nasr-card-preview" lang="en" dir="ltr">${reportCard.render({...data,preferences:pref()},C.assets)}</div>`;
   }
-  async function printIndividual({class:c,enrollment:e}){
-    if(!c||!e)throw new Error('کارنامهٔ این ثبت‌نام در دسترس نیست.');
+  async function printReportCards(cards,path,filters){
     if(window.NasrNative?.openReportPrint){
       if(printing){toast('پنجرهٔ چاپ قبلی را ببندید.');return;}
       printing=true;
       try {
-        const {url}=await api(`classes/${c.id}/report-print`,{enrollment_id:+e.id});
+        const {url}=await api(path,filters);
         await window.NasrNative.openReportPrint(url);
       } finally { printing=false; }
       return;
     }
-    const html=reportCard.render({class:c,enrollment:e,preferences:pref()},C.assets);
-    printDocument('Report Card',html,'','',{reportCard:true,embeddedTitle:true,english:true,className:'nasr-card-print'});
+    const html=reportCard.pages(cards,pref(),C.assets);
+    printDocument('Report Card',html,'','',{reportCard:true,embeddedTitle:true,english:true});
+  }
+  function printIndividual(card){
+    if(!card.class || !card.enrollment)throw new Error('کارنامهٔ این ثبت‌نام در دسترس نیست.');
+    return printReportCards([card],`classes/${card.class.id}/report-print`,{enrollment_id:+card.enrollment.id});
   }
 
   // Also isolate the portal when a user presses the browser's native Ctrl+P.
@@ -432,5 +443,5 @@ window.NasrFeatures = function (A) {
       else{if(!data.title)delete data.title;const r=await api('sms/preview',{...data,request_key:form.dataset.requestKey});toast(r.skipped?`${r.message} ${num(r.skipped)} مورد کنار گذاشته شد. ${(r.reasons || []).join(' ')}`:r.message);location.hash='sms/campaign/'+r.id;}
     }catch(error){toast(error.message,true);}finally{delete form.dataset.saving;submit.disabled=false;}
   });
-  return {preferences,readPreferences,applyAppearance,printDocument,printTable,printRoster,renderReportPreview,observeReportCards,printIndividual,smsPage,smsAction};
+  return {preferences,readPreferences,applyAppearance,printDocument,printTable,printRoster,renderReportPreview,observeReportCards,printIndividual,printReportCards,smsPage,smsAction};
 };

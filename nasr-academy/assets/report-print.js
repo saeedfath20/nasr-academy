@@ -18,12 +18,13 @@
     const style=document.createElement('style');
     style.textContent=report.css(assets);
     document.head.append(style);
-    sheet.innerHTML=report.render(await response.json(),assets);
+    const payload=await response.json();
+    sheet.innerHTML=report.pages(payload.cards || [payload],payload.preferences,assets);
     const resize=()=>sheet.style.setProperty('--nasr-report-zoom',Math.min(1,document.documentElement.clientWidth/(148*96/25.4)));
     window.addEventListener('resize',resize);
     resize();
     sheet.hidden=false;
-    await sheet.querySelector('.nasr-card-background').decode();
+    await Promise.all([...sheet.querySelectorAll('.nasr-card-background')].map(image=>image.decode()));
     await document.fonts.ready;
     report.prepare(document);
     message.textContent='می‌توانید از منوی مرورگر هم «اشتراک‌گذاری» و سپس «چاپ» را انتخاب کنید.';
