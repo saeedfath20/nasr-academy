@@ -1,7 +1,7 @@
 {
-  "version": "1.6.6",
+  "version": "1.6.7",
   "files": {
-    "app-config.js": "636e6d5ac933dd1067ff548de4f51066ecc0764ab62f86e355612466144d2e29",
+    "app-config.js": "536d24e76b6df75afa9fe0a79a1a1adefc18133407535225ce1c0cdbbb117f73",
     "app.css": "c3e789614f330abc212089aa86acfa5e3e9827aa3f047a8d81b4994cb3651e21",
     "app-ui.js": "fb0b29fefe403e65200c54530c643577b9edbe60c143b99a7c3ace2a11e420a2",
     "app-auth.js": "3ef705f77c351ddf9b48b85782d2ae48fceee65252ba62b82a433907f9d02dc1"

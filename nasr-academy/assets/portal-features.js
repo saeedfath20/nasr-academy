@@ -8,22 +8,28 @@ window.NasrReportCard = (function () {
   const css=assets=>`
     @font-face{font-family:NasrFont;src:url('${assets}nasr-font.woff') format('woff');font-display:swap}
     .nasr-card-print {width:148mm;height:209.9mm;margin:0;}
-    .nasr-card-sheet {display:block;position:relative;width:100%;height:100%;break-inside:avoid;overflow:hidden;background:white;}
-    .nasr-card-background {display:block;width:100%;height:100%;}
+    .nasr-card-sheet {display:block;position:relative;width:100%;height:100%;break-inside:avoid;overflow:hidden;background:white;text-align:left;}
+    .nasr-card-background {display:block;width:100%;height:100%;margin:0;}
     .nasr-card-fill {position:absolute;background:white;color:#111;line-height:1.04;}
-    .nasr-card-field {height:2.16%;display:flex;align-items:center;font:700 9.5pt/1.04 Arial,NasrFont,Tahoma,sans-serif;}
+    .nasr-card-field {height:2.16%;display:flex;align-items:center;font:700 calc(9.5 * var(--nasr-card-point,1pt))/1.04 Arial,NasrFont,Tahoma,sans-serif;}
     .nasr-card-field bdi {display:block;width:100%;overflow-wrap:anywhere;}
     .nasr-card-dots {border-bottom:.2mm dotted currentColor;}
-    .nasr-card-score {left:57.6%;width:20.55%;height:2.13%;font:700 9pt/1.1 Arial,sans-serif;text-align:right;font-variant-numeric:tabular-nums;}
-    .nasr-card-check {position:absolute;top:28.55%;width:2.15%;height:1.5%;display:grid;place-items:center;font:900 11pt/1 Arial,sans-serif;}
-    .nasr-card-total {left:34.2%;top:80.88%;width:32.5%;height:1.95%;text-align:center;font:700 10.5pt/1.12 Arial,sans-serif;}
+    .nasr-card-score {left:57.6%;width:20.55%;height:2.13%;font:700 calc(9 * var(--nasr-card-point,1pt))/1.1 Arial,sans-serif;text-align:right;font-variant-numeric:tabular-nums;}
+    .nasr-card-check {position:absolute;top:28.55%;width:2.15%;height:1.5%;display:grid;place-items:center;font:900 calc(11 * var(--nasr-card-point,1pt))/1 Arial,sans-serif;}
+    .nasr-card-total {left:34.2%;top:80.88%;width:32.5%;height:1.95%;text-align:center;font:700 calc(10.5 * var(--nasr-card-point,1pt))/1.12 Arial,sans-serif;}
   `;
+  function fitFields(container){
+    for(const field of container.querySelectorAll('.nasr-card-field')){
+      const text=field.firstElementChild;
+      text.style.fontSize='';
+      for(let size=9.5;text.scrollHeight>field.clientHeight && size>4;size-=0.5){
+        text.style.fontSize=`calc(${size-0.5} * var(--nasr-card-point,1pt))`;
+      }
+    }
+  }
   function prepare(doc){
     if(!doc.querySelector('.nasr-card-background')?.naturalWidth)throw new Error('Report card template failed to load');
-    for(const field of doc.querySelectorAll('.nasr-card-field')){
-      const text=field.firstElementChild;
-      for(let size=9.5;text.scrollHeight>field.clientHeight && size>4;size-=0.5)text.style.fontSize=(size-0.5)+'pt';
-    }
+    fitFields(doc);
   }
   function render({class:c,enrollment:e,preferences:p},assets){
     const g=e.grades;
@@ -52,7 +58,7 @@ window.NasrReportCard = (function () {
       ${field('Manager',manager,63.06,87.70,21.5,false)}
     </article>`;
   }
-  return {css,render,prepare};
+  return {css,render,fitFields,prepare};
 })();
 
 window.NasrFeatures = function (A) {
@@ -60,6 +66,22 @@ window.NasrFeatures = function (A) {
   const {root,S,C,h,num,money,date,dateInput,today,field,select,check,button,link,sectionHead,empty,pager,api,toast,modal,closeModal,formData,render,reportTable,reportSummary,reportMetadata,comprehensiveClassReport,teacherPayReport,studentGradesReport,englishName,fullName,isManager,academicReports,financialReports} = A;
   const reportCard=window.NasrReportCard;
   const pref=()=>S.boot.settings.preferences;
+  const reportCardStyle=document.createElement('style');
+  reportCardStyle.textContent=reportCard.css(C.assets);
+  document.head.append(reportCardStyle);
+  const reportCardObserver=new ResizeObserver(entries=>{
+    for(const {target} of entries)reportCard.fitFields(target);
+  });
+  function observeReportCards(){
+    reportCardObserver.disconnect();
+    const cards=root.querySelectorAll('.nasr-card-preview');
+    if(!cards.length)return;
+    for(const card of cards)reportCardObserver.observe(card);
+    document.fonts.ready.then(()=>{
+      for(const card of cards)if(card.isConnected)reportCard.fitFields(card);
+    });
+  }
+  root.addEventListener('nasr:rendered',observeReportCards);
   const reportNames=()=>Object.fromEntries([...academicReports,...financialReports,['class_roster','فهرست داخل کلاس']]);
   const labelMap={font_size:'اندازهٔ متن اصلی',small_font_size:'اندازهٔ متن راهنما',heading_size:'اندازهٔ عنوان‌ها',menu_font_size:'اندازهٔ منو',table_font_size:'اندازهٔ متن جدول',line_height:'فاصلهٔ خط‌ها',color_primary:'رنگ اصلی و دکمه‌ها',color_sidebar:'رنگ پس‌زمینهٔ منو',color_background:'رنگ زمینهٔ صفحه',color_text:'رنگ متن',color_accent:'رنگ تأکید',color_border:'رنگ خطوط'};
   const colors=['color_primary','color_sidebar','color_background','color_text','color_accent','color_border'];
@@ -124,8 +146,10 @@ window.NasrFeatures = function (A) {
     const rows=enrollments.map(e=>({...e,...e.grades,student_name:fullName(e),english_name:englishName(e),status:+e.active?'فعال':'انصراف / بایگانی'}));
     printTable({title:'فهرست زبان‌آموزان کلاس',columns,note:c.notes},rows,'class_roster',`${c.name} · ${c.term_name} · ${c.branch_name || ''} · ${c.schedule || ''}`);
   }
-  async function printIndividual(id){
-    const c=S.detail?.class,e=S.detail?.enrollments?.find(row=>+row.id===+id);
+  function renderReportPreview(data){
+    return `<div class="nasr-card-preview" lang="en" dir="ltr">${reportCard.render({...data,preferences:pref()},C.assets)}</div>`;
+  }
+  async function printIndividual({class:c,enrollment:e}){
     if(!c||!e)throw new Error('کارنامهٔ این ثبت‌نام در دسترس نیست.');
     if(window.NasrNative?.openReportPrint){
       if(printing){toast('پنجرهٔ چاپ قبلی را ببندید.');return;}
@@ -408,5 +432,5 @@ window.NasrFeatures = function (A) {
       else{if(!data.title)delete data.title;const r=await api('sms/preview',{...data,request_key:form.dataset.requestKey});toast(r.skipped?`${r.message} ${num(r.skipped)} مورد کنار گذاشته شد. ${(r.reasons || []).join(' ')}`:r.message);location.hash='sms/campaign/'+r.id;}
     }catch(error){toast(error.message,true);}finally{delete form.dataset.saving;submit.disabled=false;}
   });
-  return {preferences,readPreferences,applyAppearance,printDocument,printTable,printRoster,printIndividual,smsPage,smsAction};
+  return {preferences,readPreferences,applyAppearance,printDocument,printTable,printRoster,renderReportPreview,observeReportCards,printIndividual,smsPage,smsAction};
 };
