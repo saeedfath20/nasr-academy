@@ -3,6 +3,7 @@
   'use strict';
   const root=document.getElementById('nasr-app'),config=window.NasrAppConfig,online=window.NasrOnline;
   const ui=window.NasrMobileUI,h=ui.escape,icon=ui.icon,native=window.NasrNative;
+  const updates=window.NasrInterfaceUpdate;
   const labels={manager:'مدیر',secretary:'منشی',teacher:'معلم',student:'زبان‌آموز',family:'خانواده'};
   const api=config.api,assets=config.assets;
   let session=null,opening=false,busy=false,enableBiometric=false,remember=true,mode='none';
@@ -18,7 +19,8 @@
   }
   const biometricLabel=()=>biometric.type==='face'?'ورود با تشخیص چهره':biometric.type==='fingerprint'?'ورود با اثر انگشت':'ورود با اثر انگشت / چهره';
   function page(title,body,submit){
-    root.innerHTML=`<main class="app-login"><div class="app-login-art" aria-hidden="true"><span class="app-art-orbit"></span><div class="app-art-book"><b>Aa</b><small>LEARN & GROW</small></div><span class="app-art-bubble bubble-one">Hello!</span><span class="app-art-bubble bubble-two">Bonjour</span><span class="app-art-star">✦</span></div><section class="app-login-card"><div class="app-login-brand"><img src="${h(assets)}nasr-logo.png" alt="آموزشگاه نصر"><div><b>نصر، همراه یادگیری تو</b><small lang="en">NASR LANGUAGE INSTITUTE</small></div></div><h1>${h(title)}</h1><p id="nasr-app-error" class="nasr-alert error" role="alert" hidden></p><form id="nasr-app-form">${body}${submit?`<button class="nasr-button primary nasr-login-submit" type="submit">${h(submit)}${icon('arrow')}</button>`:''}</form></section><small class="app-build" dir="ltr">NASR · ${h(config.version)}</small></main>`;
+    root.innerHTML=`<main class="app-login"><div class="app-login-art" aria-hidden="true"><span class="app-art-orbit"></span><div class="app-art-book"><b>Aa</b><small>LEARN & GROW</small></div><span class="app-art-bubble bubble-one">Hello!</span><span class="app-art-bubble bubble-two">Bonjour</span><span class="app-art-star">✦</span></div><section class="app-login-card"><div class="app-login-brand"><img src="${h(assets)}nasr-logo.png" alt="آموزشگاه نصر"><div><b>نصر، همراه یادگیری تو</b><small lang="en">NASR LANGUAGE INSTITUTE</small></div></div><h1>${h(title)}</h1><p id="nasr-app-error" class="nasr-alert error" role="alert" hidden></p><form id="nasr-app-form">${body}${submit?`<button class="nasr-button primary nasr-login-submit" type="submit">${h(submit)}${icon('arrow')}</button>`:''}</form></section><div id="nasr-login-update" hidden></div><small class="app-build" dir="ltr">NASR · ${h(config.version)}</small></main>`;
+    updates?.mount(document.getElementById('nasr-login-update'));
   }
   function authStatus(text){const out=root.querySelector('.app-login-gate [role=status]');if(out)out.textContent=text;}
   function authBusy(value,text){
@@ -85,6 +87,7 @@
       await biometricState(true);
       if(biometric.saved){
         gate('biometric');authBusy(true);
+        await updates?.beforeAutomaticLogin();
         // Do not expose credentials while the vault or foreground activity is starting.
         await native?.forgetSession(api);
         if(!biometric.available){gate('biometric',new Error('اثر انگشت یا چهره فعلاً در دسترس نیست؛ دوباره تلاش کنید یا ورود با رمز را انتخاب کنید.'));return;}
@@ -93,6 +96,7 @@
       }
       const saved=await native?.loadSession(api);
       if(!saved?.token){await login(false);return;}
+      await updates?.beforeAutomaticLogin();
       authStatus('در حال تأیید ورود…');await verifySaved(saved);remember=true;mode='session';await chooseOrOpen();
     }catch(e){
       if([401,403].includes(e.status))await expiredLogin();

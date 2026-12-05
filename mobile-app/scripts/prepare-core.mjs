@@ -28,7 +28,8 @@ export async function prepare(version){
  const manifest={};for(const file of ['online.js','portal.js','portal-features.js','portal.css','nasr-logo.png','nasr-font.woff','nasr-report-card-a5.png']){const data=await fs.readFile(path.join(source,file));await fs.writeFile(path.join(target,file),data);manifest[file]=hash(data);}
  for(const file of ['app.css','app-ui.js','app-auth.js'])await fs.copyFile(path.join(source,'mobile',file),path.join(app,'public',file));
  const api=new URL('wp-json/nasr/v1/',site).href;
- await fs.writeFile(path.join(app,'public/app-config.js'),`// Public configuration only.\nwindow.NasrAppConfig={version:${JSON.stringify(release.version)},api:${JSON.stringify(api)},assets:new URL('./core/',location.href).href};\n`);
+ const update={endpoint,publicKey:der,sequence:release.sequence,shellAbi:abi,appId:release.appId};
+ await fs.writeFile(path.join(app,'public/app-config.js'),`// Public configuration only.\nwindow.NasrAppConfig={version:${JSON.stringify(release.version)},api:${JSON.stringify(api)},update:${JSON.stringify(update)},assets:new URL('./core/',location.href).href};\n`);
  await fs.writeFile(path.join(app,'public/core-manifest.json'),JSON.stringify(manifest,null,2)+'\n');
  const files={};for(const f of ['app-config.js','app.css','app-ui.js','app-auth.js'])files[f]=hash(await fs.readFile(path.join(app,'public',f)));
  await fs.writeFile(path.join(app,'public/app-build.json'),JSON.stringify({version:release.version,files},null,2)+'\n');

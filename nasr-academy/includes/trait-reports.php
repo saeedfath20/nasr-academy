@@ -165,7 +165,7 @@ trait Reports {
         }
         if ($type==='ungraded_students') { return self::ungraded_students_report($r); }
         if ($type==='growth') { return self::growth_report($r); }
-        if ($type==='teacher_pay') { return self::teacher_pay_detail($r); }
+        if ($type==='teacher_pay') { return self::teacher_pay_detail($r,false,true); }
         if ($type==='teacher_history') { return self::payroll_report($r); }
         if ($type==='annual') { return self::annual_report($r); }
         $E=Support::table('enrollments'); $C=Support::table('classes'); $T=Support::table('terms'); $P=Support::table('people'); $B=Support::table('branches'); $PAY=Support::table('payments');

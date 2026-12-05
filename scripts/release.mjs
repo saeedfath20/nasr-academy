@@ -22,7 +22,8 @@ const files=await tree(path.join(app,'dist')),bundle=zip(files),digests=Object.f
 const payload=JSON.stringify({schema:1,protocol:r.protocol,appId:r.appId,version:r.version,sequence:r.sequence,shellAbi:r.shellAbi,size:bundle.length,sha256:hash(bundle),files:digests});
 const ledgerFile=path.join(root,'release/last-release.json');
 const sourceFiles=await tree(path.join(root,'nasr-academy'),'',name=>!name.startsWith('mobile-release'));
-const sourceHash=hash(JSON.stringify({version:r.version,abi:r.shellAbi,files:sourceFiles.map(f=>[f.name,hash(f.data)]),entry:hash(await fs.readFile(path.join(app,'src/main.js')))}));
+const appFiles=await tree(path.join(app,'src'),'');
+const sourceHash=hash(JSON.stringify({version:r.version,abi:r.shellAbi,files:sourceFiles.map(f=>[f.name,hash(f.data)]),app:appFiles.map(f=>[f.name,hash(f.data)])}));
 let previous=null;try{previous=JSON.parse(await fs.readFile(ledgerFile,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
 if(previous&&(previous.sequence>r.sequence||(previous.sequence===r.sequence&&previous.sourceHash!==sourceHash)))throw new Error('This release version was already built with different code. Increase release.json version before publishing.');
 const signature=crypto.sign('RSA-SHA256',Buffer.from(payload),privateKey).toString('hex');
