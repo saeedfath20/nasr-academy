@@ -6,6 +6,7 @@
   const cards=[...root.querySelectorAll('[data-nsr-card]')];
   const panels=[...root.querySelectorAll('[data-nsr-panel]')];
   let scrollTimer;
+  let scrollFrame;
 
   function show(panel,shown){
     if(shown)panel.setAttribute('data-open','1');else panel.removeAttribute('data-open');
@@ -27,16 +28,21 @@
     const alreadyOpen=target.hasAttribute('data-open');
     const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     clearTimeout(scrollTimer);
+    cancelAnimationFrame(scrollFrame);
     for(const entry of cards){
       const active=entry===card;
       if(active)entry.setAttribute('data-on','1');else entry.removeAttribute('data-on');
       entry.setAttribute('aria-expanded',active?'true':'false');
     }
     for(const panel of panels)show(panel,panel===target);
-    // Wait for the widget's height transition so switching panels doesn't shift the destination.
+    // Let the panels and page scroll anchoring settle before scrolling to the new panel.
     scrollTimer=setTimeout(()=>{
-      target.focus({preventScroll:true});
-      target.scrollIntoView({block:'start',behavior:reduceMotion?'instant':'smooth'});
+      scrollFrame=requestAnimationFrame(()=>{
+        scrollFrame=requestAnimationFrame(()=>{
+          target.focus({preventScroll:true});
+          target.scrollIntoView({block:'start',behavior:reduceMotion?'instant':'smooth'});
+        });
+      });
     },alreadyOpen || reduceMotion ? 0 : 550);
   },true);
 })();

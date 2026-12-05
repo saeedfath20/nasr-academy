@@ -2,7 +2,7 @@
 /**
  * Plugin Name: سامانه آموزشگاه نصر | Nasr Academy
  * Description: پنل فارسی آموزشگاه؛ شعبه، ترم، کلاس، حضور و غیاب، شهریه و پرداخت اینترنتی، گزارش‌ها، چاپ و مرکز پیامک.
- * Version: 1.6.11
+ * Version: 1.6.12
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Nasr Academy
@@ -11,7 +11,7 @@
  */
 defined('ABSPATH') || exit;
 if (defined('NASR_ACADEMY_VERSION')) { return; }
-define('NASR_ACADEMY_VERSION', '1.6.11');
+define('NASR_ACADEMY_VERSION', '1.6.12');
 define('NASR_ACADEMY_FILE', __FILE__);
 define('NASR_ACADEMY_DIR', plugin_dir_path(__FILE__));
 define('NASR_ACADEMY_URL', plugin_dir_url(__FILE__));
