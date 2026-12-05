@@ -8,6 +8,7 @@ final class WebApp {
         // The integrated module replaces the legacy add-on hooks without redeclaring its class.
         add_action('template_redirect',array(__CLASS__,'route'),0);
         add_action('admin_menu',array(__CLASS__,'menu'),30);
+        add_action('wp_enqueue_scripts',array(__CLASS__,'install_page_assets'));
         foreach (array('login','role','remember','logout') as $action) {
             add_action('admin_post_nasr_pwa_'.$action,function()use($action){self::submit($action);});
             add_action('admin_post_nopriv_nasr_pwa_'.$action,function()use($action){self::submit($action);});
@@ -15,6 +16,9 @@ final class WebApp {
         add_filter('page_link',array(__CLASS__,'payment_return'),20,2);
         add_filter('post_type_link',array(__CLASS__,'payment_return'),20,2);
         add_filter('rest_post_dispatch',array(__CLASS__,'remember_checkout'),30,3);
+    }
+    public static function install_page_assets() {
+        if (is_page('install')) { wp_enqueue_script('nasr-install-scroll',NASR_ACADEMY_URL.'assets/install-scroll.js',array(),NASR_ACADEMY_VERSION,true); }
     }
     public static function ready() {
         return class_exists('Nasr\\Academy\\Support') && class_exists('Nasr\\Academy\\Mobile');

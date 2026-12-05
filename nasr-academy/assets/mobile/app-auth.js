@@ -7,6 +7,7 @@
   const labels={manager:'مدیر',secretary:'منشی',teacher:'معلم',student:'زبان‌آموز',family:'خانواده'};
   const api=config.api,assets=config.assets;
   let session=null,opening=false,busy=false,enableBiometric=false,remember=true,mode='none';
+  let pendingBiometric=null,loginNotice='';
   let biometric={available:false,saved:false};
   const direct=(path,data,token='')=>online.send(path,data,api,token);
   const script=name=>new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=new URL(name,assets).href;s.onload=resolve;s.onerror=()=>reject(new Error('بارگذاری برنامه کامل نشد.'));document.head.append(s);});
@@ -29,11 +30,12 @@
     if(text)authStatus(text);
     root.querySelectorAll('#nasr-app-form input,#nasr-app-form button,[data-biometric-login],[data-resume-login],[data-use-password]').forEach(el=>el.disabled=value);
   }
-  async function login(restore=false){
+  async function login(restore=false,enrollByDefault=false){
     window.NasrAppAuthenticated=false;session=null;opening=false;mode='none';enableBiometric=false;remember=true;
+    pendingBiometric=null;loginNotice='';
     if(restore)return resumeSaved();
     await biometricState();
-    const biom=biometric.available?`<label class="app-check"><input name="enable_biometric" type="checkbox" ${biometric.saved?'checked':''}><span>فعال‌سازی ورود با اثر انگشت / چهره</span></label>`:'';
+    const biom=biometric.available?`<label class="app-check"><input name="enable_biometric" type="checkbox" ${biometric.saved||enrollByDefault?'checked':''}><span>فعال‌سازی ورود با اثر انگشت / چهره</span></label>`:'';
     page('به دنیای یادگیری خوش آمدی',`<label class="app-input">نام کاربری<div>${icon('user')}<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" dir="ltr" required maxlength="100" placeholder="نام کاربری"></div></label><label class="app-input">رمز عبور<div>${icon('lock')}<input name="password" type="password" autocomplete="current-password" dir="ltr" required maxlength="4096" placeholder="رمز عبور"><button type="button" data-password-toggle aria-label="نمایش رمز عبور" aria-pressed="false">${icon('eye')}</button></div></label><label class="app-check"><input name="remember_login" type="checkbox" checked><span>مرا به خاطر بسپار</span></label>${biom}`,'ورود به حساب');
     if(biometric.available&&biometric.saved){
       document.getElementById('nasr-app-form').insertAdjacentHTML('afterend',`<div class="app-or"><span>یا</span></div><button class="app-biometric" type="button" data-biometric-login>${icon(biometric.type==='face'?'face':'fingerprint')}<span>${biometricLabel()}</span></button>`);
@@ -47,11 +49,11 @@
       const credentials={username:form.elements.username.value,password:form.elements.password.value};
       authBusy(true);
       try{
-        const authenticated=await direct('mobile/login',credentials);
+        const {biometric_grant,...authenticated}=await direct('mobile/login',{...credentials,biometric:enableBiometric});
         form.elements.password.value='';
         // A successful switch of account must retire the previous device login first.
         await native?.forgetSession(api);await native?.biometricForget(api);
-        session=authenticated;mode='password';
+        session=authenticated;pendingBiometric=biometric_grant;mode='password';
         if((session.available_roles||[]).length>1)session.choose_role=true;
         await chooseOrOpen();
       }catch(e){message(e);}
@@ -68,9 +70,10 @@
     delete session.choose_role;
     if(!session.role&&(session.available_roles||[]).length>1)session.choose_role=true;
   }
-  async function expiredLogin(){
+  async function expiredLogin(fromBiometric=false){
     await native?.forgetSession(api);await native?.biometricForget(api);
-    await login(false);message(new Error('اعتبار ورود ذخیره‌شده تمام شده است؛ با نام کاربری و رمز عبور وارد شوید.'));
+    await login(false,fromBiometric);
+    message(new Error(fromBiometric?'برای فعال‌کردن ورود ماندگار با اثر انگشت، یک‌بار با نام کاربری و رمز وارد شوید.':'اعتبار ورود ذخیره‌شده تمام شده است؛ با نام کاربری و رمز عبور وارد شوید.'));
   }
   function gate(kind,error){
     const bio=kind==='biometric';
@@ -109,9 +112,15 @@
     try{
       const saved=await prompt(()=>native.biometricLoad(api));
       authStatus('تأیید شد؛ در حال ورود به پنل…');
-      await verifySaved(saved);enableBiometric=false;remember=true;mode='biometric';await chooseOrOpen();
+      if(saved?.biometric_grant){
+        session=await direct('mobile/biometric/login',saved.biometric_grant);
+      }else{
+        await verifySaved(saved);
+        loginNotice='برای ماندگار کردن ورود با اثر انگشت، یک‌بار آن را در تنظیمات ورود با رمز فعلی تأیید کنید.';
+      }
+      enableBiometric=false;remember=true;mode='biometric';await chooseOrOpen();
     }catch(e){
-      if([401,403].includes(e.status))await expiredLogin();
+      if([401,403].includes(e.status))await expiredLogin(true);
       else if(e.code==='BIOMETRIC_INVALIDATED'){
         await native.biometricForget(api);await login(false);message(e);
       }else gate('biometric',e.code==='BIOMETRIC_CANCELLED'?null:e);
@@ -135,24 +144,24 @@
       if(check?.token!==session.token||+check?.user_id!==+session.user_id)throw notSaved();
     }
   }
-  async function storeBiometric(){
-    if(!native?.biometricSave)throw notSaved();
-    await prompt(()=>native.biometricSave(api,session));
-    const state=await biometricState(true);
-    if(state.saved!==true)throw notSaved();
+  async function storeBiometric(grant){
+    if(!native?.biometricSave || !grant)throw notSaved();
+    const ack=await prompt(()=>native.biometricSave(api,{biometric_grant:grant}));
+    if(ack?.saved!==true)throw notSaved();
+  }
+  async function disableBiometric(){
+    if(session.biometric_enabled)Object.assign(session,await direct('mobile/biometric/disable',{},session.token));
   }
   async function persistLogin(){
     if(mode==='password'&&enableBiometric){
       try{
-        await storeBiometric();mode='biometric';remember=true;
+        await storeBiometric(pendingBiometric);mode='biometric';remember=true;
       }catch(e){
-        // A cancelled enrollment must not discard a separately selected remember option.
-        const state=await biometricState(true);
-        if(state.saved){mode='biometric';remember=true;await native?.forgetSession(api);return '';}
+        await disableBiometric();
         if(remember){await storeSession();mode='session';}
         else mode='none';
         return e.code==='BIOMETRIC_CANCELLED'?'':remember?'اثر انگشت فعال نشد؛ ورود عادی شما در این گوشی ذخیره شد.':e.message;
-      }finally{enableBiometric=false;}
+      }finally{enableBiometric=false;pendingBiometric=null;}
     }else if(mode==='password'){
       if(remember){await storeSession();mode='session';}
       else mode='none';
@@ -166,7 +175,7 @@
     message(error);
     root.querySelector('[data-retry-storage]').onclick=()=>openPanel();
     root.querySelector('[data-once]').onclick=async()=>{
-      try{await native?.forgetSession(api);await native?.biometricForget(api);remember=false;enableBiometric=false;mode='none';await openPanel();}
+      try{await disableBiometric();await native?.forgetSession(api);await native?.biometricForget(api);remember=false;enableBiometric=false;mode='none';await openPanel();}
       catch(e){message(e);}
     };
   }
@@ -182,6 +191,7 @@
       await Promise.all([(async()=>{try{await script('legacy-transfer.js');upgrade=await window.NasrLegacyTransfer(api,session,online.request);}catch(e){upgrade={error:e.message};}})(),script('portal-features.js')]);
       await script('portal.js');window.NasrAppAuthenticated=true;
       if(upgrade?.error||storageError)setTimeout(()=>{const box=document.getElementById('nasr-toast');if(box){box.hidden=false;box.className='nasr-toast error';box.textContent=storageError||'انتقال اطلاعات قبلی تأیید نشد؛ دادهٔ ثبت‌نشده محفوظ است. '+upgrade.error;}},1000);
+      else if(loginNotice)setTimeout(()=>{const box=document.getElementById('nasr-toast');if(box&&loginNotice){box.hidden=false;box.className='nasr-toast';box.textContent=loginNotice;loginNotice='';}},1000);
     }catch(e){opening=false;page('ارتباط برقرار نشد','<button type="button" class="nasr-button" onclick="location.reload()">تلاش دوباره</button>','');message(e);}
   }
   function accountDialog(id,title,body){
@@ -195,6 +205,26 @@
     return dialog;
   }
   function dialogError(dialog,error){const out=dialog.querySelector('[role=alert]');out.hidden=false;out.textContent=error.message || String(error);}
+  async function confirmBiometricEnrollment(form,dialog){
+    let next;
+    const password=form.elements.current_password;
+    const submit=form.querySelector('button[type=submit]');
+    submit.disabled=true;
+    try{
+      const {biometric_grant,...issued}=await direct('mobile/biometric/enable',{password:password.value},session.token);
+      next=issued;password.value='';
+      await storeBiometric(biometric_grant);
+      const previous=session;
+      session=next;mode='biometric';remember=true;loginNotice='';
+      online.configure(api,session);
+      await direct('mobile/logout',{},previous.token).catch(()=>{});
+      await native.forgetSession(api);
+      dialog.close();await window.NasrAppAuth.showLoginSettings();
+    }catch(e){
+      if(next && session!==next)await direct('mobile/logout',{},next.token).catch(()=>{});
+      if(e.code!=='BIOMETRIC_CANCELLED')dialogError(dialog,e);
+    }finally{password.value='';submit.disabled=false;}
+  }
   async function logout(){
     if(busy)return;busy=true;
     try{
@@ -213,7 +243,9 @@
     async showLoginSettings(){
       if(!session)return;
       await biometricState();
-      const dialog=accountDialog('app-login-settings','تنظیمات ورود',`<label class="app-setting-toggle"><span>${biometric.saved?'ورود ذخیره‌شده با بیومتریک':'مرا به خاطر بسپار'}</span><input type="checkbox" data-remember-setting ${mode==='session'||biometric.saved?'checked':''} ${biometric.saved?'disabled':''}></label>${biometric.available||biometric.saved?`<button class="app-account-row" data-biometric-setting>${icon('fingerprint')}<span>${biometric.saved?'غیرفعال‌کردن':'فعال‌کردن'} ورود با اثر انگشت / چهره</span></button>`:''}<div class="app-dialog-actions"><button class="nasr-button danger" type="button" data-device-logout>خروج از این دستگاه</button><button class="nasr-button primary" type="button" data-close-settings>بستن</button></div>`);
+      const legacy=biometric.saved && !session.biometric_enabled;
+      const enrollment=biometric.available?`<form data-biometric-enrollment hidden><label class="app-input">رمز فعلی<div><input name="current_password" type="password" dir="ltr" autocomplete="current-password" required maxlength="4096"></div></label><button class="nasr-button primary" type="submit">تأیید و فعال‌سازی</button></form>`:'';
+      const dialog=accountDialog('app-login-settings','تنظیمات ورود',`<label class="app-setting-toggle"><span>${biometric.saved?'ورود ذخیره‌شده با بیومتریک':'مرا به خاطر بسپار'}</span><input type="checkbox" data-remember-setting ${mode==='session'||biometric.saved?'checked':''} ${biometric.saved?'disabled':''}></label>${biometric.available||biometric.saved?`<button class="app-account-row" type="button" data-biometric-setting>${icon('fingerprint')}<span>${biometric.saved?'غیرفعال‌کردن':'فعال‌کردن'} ورود با اثر انگشت / چهره</span></button>`:''}${legacy&&biometric.available?'<button class="nasr-button soft" type="button" data-biometric-upgrade>ماندگار کردن ورود بیومتریک</button>':''}${enrollment}<div class="app-dialog-actions"><button class="nasr-button danger" type="button" data-device-logout>خروج از این دستگاه</button><button class="nasr-button primary" type="button" data-close-settings>بستن</button></div>`);
       dialog.querySelector('[data-close-settings]').onclick=()=>dialog.close();
       dialog.querySelector('[data-device-logout]').onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{await logout();}catch(e){dialogError(dialog,e);button.disabled=false;}};
       const keep=dialog.querySelector('[data-remember-setting]');
@@ -223,11 +255,16 @@
         catch(e){keep.checked=mode==='session';dialogError(dialog,e);}finally{keep.disabled=false;}
       };
       const button=dialog.querySelector('[data-biometric-setting]');
+      const form=dialog.querySelector('[data-biometric-enrollment]');
+      const revealEnrollment=()=>{form.hidden=false;form.elements.current_password.focus();};
+      if(form)form.onsubmit=event=>{event.preventDefault();return confirmBiometricEnrollment(form,dialog);};
+      const upgrade=dialog.querySelector('[data-biometric-upgrade]');
+      if(upgrade)upgrade.onclick=revealEnrollment;
       if(button)button.onclick=async()=>{
+        if(!biometric.saved){revealEnrollment();return;}
         button.disabled=true;
         try{
-          if(biometric.saved){await native.biometricForget(api);await native.forgetSession(api);mode='none';remember=false;}
-          else{await storeBiometric();mode='biometric';remember=true;await native.forgetSession(api);}
+          await disableBiometric();await native.biometricForget(api);await native.forgetSession(api);mode='none';remember=false;
           dialog.close();await window.NasrAppAuth.showLoginSettings();
         }catch(e){if(e.code!=='BIOMETRIC_CANCELLED')dialogError(dialog,e);button.disabled=false;}
       };
