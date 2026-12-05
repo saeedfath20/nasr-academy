@@ -648,6 +648,7 @@
     if(type==='multiline')return String(value).split('|').filter(Boolean).map(v=>plain?String(v):h(v)).join(plain?' | ':'<br>') || '—';
     if(type==='money')return plain?String(value):money(value);
     if(type==='toman')return plain?String(value):toman(value);
+    if(type==='payment_method')return plain?methodLabel(value):h(methodLabel(value));
     if(type==='number' && plain)return String(value);
     if(type==='number_en')return plain?String(value):numEN(value);
     if(type==='number')return new Intl.NumberFormat('fa-IR',{maximumFractionDigits:2}).format(Number(value));
@@ -717,7 +718,10 @@
     ];
   }
   function teacherPayReport(data,rows=data.items){
-    return `<article class="nasr-payroll-report"><h3>${h(data.title)}</h3>${reportMetadata(data)}<h4>جزئیات کلاس‌ها</h4>${reportTable(data,rows)}${payrollAdjustmentReports(data).map(report=>`<section class="nasr-payroll-adjustment-report"><h4>${h(report.title)}</h4>${reportTable(report)}</section>`).join('')}<section class="nasr-payroll-settlement"><h4>محاسبهٔ حقوق ترم</h4><table><tbody>${payrollSettlementRows(data).map(([label,value],index)=>`<tr${index===3?' class="nasr-payroll-final"':''}><th scope="row">${h(label)}</th><td>${toman(value)}</td></tr>`).join('')}</tbody></table>${data.calculation.missing?`<div class="nasr-alert error" role="status">اطلاعات ${num(data.calculation.missing)} کلاس ناقص است؛ مبلغ نمایش‌داده‌شده فقط شامل حق‌التدریس قابل محاسبه است.</div>`:''}</section></article>`;
+    const classes=data.calculation.class_count?reportTable(data,rows):'<p class="nasr-muted">در این ترم کلاس تدریس‌شده‌ای برای این معلم ثبت نشده است.</p>';
+    const adjustments=payrollAdjustmentReports(data).map(report=>`<section class="nasr-payroll-adjustment-report"><h4>${h(report.title)}</h4>${reportTable(report)}</section>`).join('');
+    const financial=(data.financial_reports || []).map(report=>`<section class="nasr-payroll-adjustment-report"><h4>${h(report.title)}</h4>${report.items.length?reportTable(report):'<p class="nasr-muted">موردی در این ترم ثبت نشده است.</p>'}</section>`).join('');
+    return `<article class="nasr-payroll-report"><h3>${h(data.title)}</h3>${reportMetadata(data)}<h4>جزئیات کلاس‌های تدریس‌شده</h4>${classes}${adjustments}<section class="nasr-payroll-settlement"><h4>محاسبهٔ حقوق ترم</h4><table><tbody>${payrollSettlementRows(data).map(([label,value],index)=>`<tr${index===3?' class="nasr-payroll-final"':''}><th scope="row">${h(label)}</th><td>${toman(value)}</td></tr>`).join('')}</tbody></table>${data.calculation.missing?`<div class="nasr-alert error" role="status">اطلاعات ${num(data.calculation.missing)} کلاس ناقص است؛ مبلغ نمایش‌داده‌شده فقط شامل حق‌التدریس قابل محاسبه است.</div>`:''}</section>${financial}</article>`;
   }
   function reportMetadata(report){return report.metadata?.length?`<div class="nasr-report-metadata">${report.metadata.map(x=>`<div><span>${h(x.label)}</span><strong>${x.value?reportValue(x.value,x.type):'تعیین نشده'}</strong></div>`).join('')}</div>`:'';}
   function reportSummary(report){return `<div class="nasr-report-summary">${report.summary.map(x=>`<div><span>${h(x.label)}</span><strong>${reportValue(x.value,x.type)}</strong></div>`).join('')}</div>`;}
@@ -756,10 +760,11 @@
     const year=gradeClass?'':digits(f.year || ''), list=options.terms.filter(t=>(!noGrades || hasBranch) && !t.deleted_at && (f.branch_id==='' || +t.branch_id===+f.branch_id) && (!year || dateInput(t.start_date).startsWith(year+'/')));
     if(f.term_id && !list.some(t=>+t.id===+f.term_id))f.term_id='';
     const isTeacher=['teacher_pay','teacher_history','teacher_classes'].includes(f.type),isAttendance=f.type==='attendance';
+    const teacherInTerm=f.type!=='teacher_pay' && f.term_id;
     const needClass=gradeClass || ['attendance','comprehensive_class','class_grades'].includes(f.type);
     const needTerm=gradeClass || ['comprehensive_class','class_grades','ungraded_students','new_students','growth','teacher_pay','teacher_classes'].includes(f.type);
     const needPerson=learnerReport || isTeacher;
-    if(isTeacher && f.term_id && f.teacher_id && !options.classes.some(c=>+c.term_id===+f.term_id && +c.teacher_id===+f.teacher_id && !c.deleted_at))f.teacher_id='';
+    if(isTeacher && teacherInTerm && f.teacher_id && !options.classes.some(c=>+c.term_id===+f.term_id && +c.teacher_id===+f.teacher_id && !c.deleted_at))f.teacher_id='';
     if(f.teacher_id && !options.people.some(p=>p.kind==='teacher' && !p.deleted_at && +p.user_id===+f.teacher_id))f.teacher_id='';
     if(f.student_id && !options.people.some(p=>!p.deleted_at && +p.user_id===+f.student_id))f.student_id='';
     const selectedTerm=options.terms.find(t=>+t.id===+f.term_id);
@@ -767,7 +772,7 @@
     if(f.class_id && !classList.some(c=>+c.id===+f.class_id))f.class_id='';
     const prev=options.terms.filter(t=>!t.deleted_at && selectedTerm && +t.branch_id===+selectedTerm.branch_id && t.start_date<selectedTerm.start_date);
     if(f.previous_term_id && !prev.some(t=>+t.id===+f.previous_term_id))f.previous_term_id='';
-    const peopleOptions=kind=>[['','انتخاب کنید'],...options.people.filter(p=>p.kind===kind && !p.deleted_at && (kind!=='teacher' || !f.term_id || options.classes.some(c=>+c.teacher_id===+p.user_id && +c.term_id===+f.term_id && !c.deleted_at))).map(p=>[p.user_id,fullName(p)+(p.student_code?` · ${p.student_code}`:'')+(p.deleted_at?' · حذف‌شده':'')])];
+    const peopleOptions=kind=>[['','انتخاب کنید'],...options.people.filter(p=>p.kind===kind && !p.deleted_at && (kind!=='teacher' || !teacherInTerm || options.classes.some(c=>+c.teacher_id===+p.user_id && +c.term_id===+f.term_id && !c.deleted_at))).map(p=>[p.user_id,fullName(p)+(p.student_code?` · ${p.student_code}`:'')+(p.deleted_at?' · حذف‌شده':'')])];
     let controls=select('نوع گزارش','type',f.type,types);
     if(studentGrades)controls+=select('دورهٔ کارنامه','history_period',f.history_period || 'term',[['term','ترمی'],['year','سالانه']]);
     if(!gradeAnnual)controls+=select(noGrades?'شعبه *':'شعبه','branch_id',f.branch_id,noGrades?[['','شعبه را انتخاب کنید'],...branchOptions().filter(([id])=>id!=='')]:branchOptions());
@@ -830,8 +835,9 @@
     if(data.totals && data.layout!=='teacher_pay_detail')lines.push(data.columns.map((c,i)=>i===0?data.totals_label || 'جمع':reportValue(data.totals[c.key],c.type,true)));
     if(data.layout==='teacher_pay_detail'){
       lines.push(data.columns.map((c,i)=>i===0?data.totals_label:reportValue(data.totals[c.key],c.type,true)));
-      for(const report of payrollAdjustmentReports(data)){
-        lines.push([],[report.title],report.columns.map(c=>c.label+(c.type==='toman'?' (تومان)':'')),...report.items.map(row=>report.columns.map(c=>reportValue(row[c.key],c.type,true))),report.columns.map((c,i)=>i===0?report.totals_label:reportValue(report.totals[c.key],c.type,true)));
+      for(const report of [...payrollAdjustmentReports(data),...(data.financial_reports || [])]){
+        lines.push([],[report.title],report.columns.map(c=>c.label+(c.type==='toman'?' (تومان)':'')),...report.items.map(row=>report.columns.map(c=>reportValue(row[c.key],c.type,true))));
+        if(report.totals)lines.push(report.columns.map((c,i)=>i===0?report.totals_label:reportValue(report.totals[c.key],c.type,true)));
       }
       lines.push([],['محاسبهٔ حقوق ترم (تومان)'],...payrollSettlementRows(data));
       if(data.calculation.missing)lines.push(['کلاس‌های دارای اطلاعات ناقص',data.calculation.missing]);

@@ -1,7 +1,8 @@
-let interfaceUpdater=null,lastUpdateCheck=0;
 import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
+import { interfaceUpdate } from './interface-update.js';
+let interfaceUpdater=null;
 if (Capacitor.isNativePlatform()) {
   const secure=registerPlugin('NasrSecureStore'), key=api=>'login:'+api;
   if(Capacitor.getPlatform()==='android')interfaceUpdater=registerPlugin('NasrLiveUpdate');
@@ -48,6 +49,7 @@ if (Capacitor.isNativePlatform()) {
     openPayment:async value=>{const url=new URL(value);if(url.protocol!=='https:' || url.username || url.password)throw new Error('نشانی درگاه پرداخت معتبر نیست.');await Browser.open({url:url.href});}
   };
   if(interfaceUpdater){
+    if(window.NasrAppConfig.update)window.NasrInterfaceUpdate=interfaceUpdate(window.NasrAppConfig,interfaceUpdater,window.NasrNative.request,()=>App.exitApp());
     window.NasrNative.openReportPrint=async value=>{
       const url=new URL(value);
       if(url.origin!==new URL(window.NasrAppConfig.api).origin || url.protocol!=='https:' || url.username || url.password ||
@@ -83,9 +85,5 @@ try{
   await Promise.all([load(new URL('online.js',assets)),load(new URL('./app-ui.js',location.href))]);
   await load(new URL('./app-auth.js',location.href));
   if(!window.NasrAppAuth)throw new Error('رابط ورود بارگذاری نشد.');
-  if(interfaceUpdater){
-    await interfaceUpdater.ready().catch(()=>{});
-    const check=()=>{if(!navigator.onLine||Date.now()-lastUpdateCheck<300000)return;lastUpdateCheck=Date.now();void interfaceUpdater.check().catch(()=>{});};
-    setTimeout(check,5000);window.addEventListener('nasr:resume',check);window.addEventListener('online',check);
-  }
+  if(interfaceUpdater)await interfaceUpdater.ready().catch(()=>{});
 }catch(error){document.getElementById('nasr-app').textContent=error.message;}

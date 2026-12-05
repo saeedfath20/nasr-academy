@@ -139,7 +139,39 @@ trait Payroll {
         $out['calculation_status']=$out['missing'] ? $out['missing'].' کلاس ناقص' : 'قابل محاسبه';
         return $out;
     }
-    private static function teacher_pay_detail($r,$all_rows=false) {
+    private static function teacher_term_finance($uid,$tid) {
+        global $wpdb;
+        $E=Support::table('enrollments');$C=Support::table('classes');$P=Support::table('payments');$T=Support::table('payment_transactions');
+        $from=" FROM $E e JOIN $C c ON c.id=e.class_id";
+        $where=$wpdb->prepare(' WHERE e.student_id=%d AND c.term_id=%d',$uid,$tid);
+        $fees=$wpdb->get_results("SELECT e.id,c.name class_name,e.base_fee,e.extras_fee,e.snack_stationery_fee,e.private_fee,e.other_fee,e.net_fee,
+            (e.deleted_at IS NOT NULL OR c.deleted_at IS NOT NULL) removed".$from.$where.' ORDER BY c.name,e.id',ARRAY_A);
+        self::need(is_array($fees) && !$wpdb->last_error,'خواندن هزینه‌های ثبت‌نام معلم انجام نشد.',500);
+        $currency=$wpdb->prepare('%s',Support::settings()['currency']);
+        $payments=$wpdb->get_results("SELECT * FROM (
+            SELECT p.id,c.name class_name,p.paid_on,p.amount,$currency currency,p.method,p.reference,p.notes,
+                   CASE WHEN p.voided_at IS NOT NULL THEN 'باطل‌شده' WHEN p.status='success' THEN 'موفق' WHEN p.status='failed' THEN 'ناموفق' ELSE 'در انتظار' END status
+            $from JOIN $P p ON p.enrollment_id=e.id $where
+            UNION ALL
+            SELECT x.id,c.name class_name,COALESCE(x.paid_at,x.created_at) paid_on,x.amount,x.currency,x.gateway method,x.reference,x.error_message notes,
+                   CASE x.status WHEN 'failed' THEN 'ناموفق' WHEN 'paid' THEN 'موفق' ELSE 'در انتظار' END status
+            $from JOIN $T x ON x.enrollment_id=e.id AND x.student_id=e.student_id
+            LEFT JOIN $P posted ON posted.id=x.payment_id AND posted.enrollment_id=e.id
+            $where AND posted.id IS NULL
+            ) teacher_payments ORDER BY paid_on DESC,id DESC",ARRAY_A);
+        self::need(is_array($payments) && !$wpdb->last_error,'خواندن تراکنش‌های معلم انجام نشد.',500);
+        return array(
+            array('title'=>'هزینه‌های ثبت‌نام معلم','items'=>$fees,'columns'=>self::report_columns(array(
+                'class_name'=>'کلاس','base_fee'=>'شهریه|money','extras_fee'=>'کتاب و کپی|money','snack_stationery_fee'=>'خوراکی و تحریر|money',
+                'private_fee'=>'کلاس خصوصی|money','other_fee'=>'سایر هزینه‌ها|money','net_fee'=>'جمع پس از تخفیف|money','removed'=>'سابقه حذف‌شده|yesno',
+            ))),
+            array('title'=>'تراکنش‌های معلم','items'=>$payments,'columns'=>self::report_columns(array(
+                'class_name'=>'کلاس','paid_on'=>'تاریخ|date','amount'=>'مبلغ|number','currency'=>'واحد','method'=>'روش پرداخت|payment_method',
+                'reference'=>'شماره پیگیری','status'=>'وضعیت','notes'=>'توضیحات',
+            ))),
+        );
+    }
+    private static function teacher_pay_detail($r,$all_rows=false,$include_finance=false) {
         global $wpdb;
         $tid=self::valid(Support::number($r['term_id'],1,PHP_INT_MAX));$uid=self::valid(Support::number($r['teacher_id'],1,PHP_INT_MAX));
         self::need(!$r['class_id'],'گزارش حق‌التدریس ترم را بدون فیلتر یک کلاس بگیرید.');
@@ -149,7 +181,7 @@ trait Payroll {
         if ($r['year']!==null && $r['year']!=='') { list($start,$end)=self::report_year($r['year']);self::need($term['start_date']>=$start && $term['start_date']<$end,'سال با ترم انتخابی مطابقت ندارد.'); }
         $classes=$wpdb->get_results($wpdb->prepare('SELECT id,name class_name,room,schedule,sessions_planned,sessions_held,duration,hourly_rate,late_minutes,active,deleted_at FROM '.Support::table('classes').' WHERE term_id=%d AND teacher_id=%d AND deleted_at IS NULL ORDER BY name,id',$tid,$uid),ARRAY_A);
         self::need(is_array($classes) && !$wpdb->last_error,'بازیابی کلاس‌های معلم انجام نشد.',500);
-        self::need(count($classes)>0,'معلم انتخاب‌شده در این ترم کلاس ندارد.');
+        if (!$include_finance) self::need(count($classes)>0,'معلم انتخاب‌شده در این ترم کلاس ندارد.');
         $classes=self::payroll_class_rows($classes);$all=self::payroll_class_totals($classes);
         $record=$wpdb->get_row($wpdb->prepare('SELECT * FROM '.Support::table('payroll_adjustments').' WHERE term_id=%d AND teacher_id=%d',$tid,$uid),ARRAY_A);
         self::need(!$wpdb->last_error,'بازیابی اضافه و کاهش حقوق انجام نشد.',500);
@@ -174,7 +206,9 @@ trait Payroll {
         $branch=$wpdb->get_var($wpdb->prepare('SELECT name FROM '.Support::table('branches').' WHERE id=%d',$term['branch_id']));
         $metadata=array(array('label'=>'ترم','value'=>$term['name'].' · '.$term['code']),array('label'=>'معلم','value'=>trim($teacher['first_name'].' '.$teacher['last_name'])),array('label'=>'شعبه','value'=>$branch ?: 'تعیین نشده'));
         foreach (array('start_date'=>'شروع ترم','end_date'=>'پایان ترم','mid_date'=>'میان‌ترم','final_date'=>'آزمون پایان‌ترم') as $key=>$label) $metadata[]=array('label'=>$label,'value'=>$term[$key],'type'=>'date');
-        return array('title'=>'حق‌التدریس معلم در یک ترم','layout'=>'teacher_pay_detail','columns'=>self::report_columns($pairs),'items'=>$all_rows?$classes:array_slice($classes,($page-1)*$per,$per),'total'=>$total,'page'=>$page,'pages'=>max(1,(int)ceil($total/$per)),
+        $out=array('title'=>'حق‌التدریس معلم در یک ترم','layout'=>'teacher_pay_detail','columns'=>self::report_columns($pairs),'items'=>$all_rows?$classes:array_slice($classes,($page-1)*$per,$per),'total'=>$total,'page'=>$page,'pages'=>max(1,(int)ceil($total/$per)),
             'summary'=>array(),'note'=>'','metadata'=>$metadata,'totals'=>$totals,'totals_label'=>$q!==''?'جمع کلاس‌های نتیجهٔ جست‌وجو':'جمع کل کلاس‌های ترم','adjustments'=>$adjustments,'calculation'=>$calculation);
+        if ($include_finance) $out['financial_reports']=self::teacher_term_finance($uid,$tid);
+        return $out;
     }
 }
