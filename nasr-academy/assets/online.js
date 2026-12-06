@@ -84,6 +84,12 @@
   }
   window.NasrOnline = {endpoint, send, request,
     configure(api, session) { active = {api, token:session.token, user_id:session.user_id, role:session.role}; attempts.clear(); reads.clear(); },
+    refreshSession(api, session) {
+      if (active?.api !== api || +active.user_id !== +session.user_id || active.role !== session.role || !session.token) return false;
+      // A biometric check renews the token within the same account and role. Keep ongoing requests intact.
+      active.token = session.token;
+      return true;
+    },
     clear() { active = null; attempts.clear(); reads.clear(); }
   };
 })();

@@ -44,18 +44,18 @@ export function interfaceUpdate(config, updater, request, closeApp) {
     const ready = stage === 'ready' || stage === 'installing';
     const downloading = stage === 'downloading';
     const title = ready ? 'به‌روزرسانی آمادهٔ نصب است' : 'نسخهٔ جدید نصر آماده است';
-    const status = ready ? 'برای تکمیل نصب، پس از بسته‌شدن برنامه، نصر را دوباره باز کن.'
-      : downloading ? 'در حال دانلود و بررسی بستهٔ به‌روزرسانی…' : 'می‌توانی نسخهٔ جدید را از همین‌جا دریافت کنی.';
+    const status = ready ? 'پس از بسته‌شدن برنامه، نصر را دوباره باز کن.'
+      : downloading ? 'در حال دانلود و بررسی به‌روزرسانی…' : '';
     const action = ready ? 'نصب به‌روزرسانی' : error ? 'تلاش دوباره' : 'به‌روزرسانی';
     host.innerHTML = `<section class="app-update" data-update-stage="${stage}" aria-labelledby="nasr-update-title">
       <div class="app-update-heading"><span class="app-update-icon">${ready ? readyIcon : downloadIcon}</span><div><h2 id="nasr-update-title">${title}</h2><span class="app-update-version">نسخه <bdi>${version}</bdi></span></div></div>
-      <p class="app-update-status" role="status">${status}</p>
-      ${downloading || ready ? `<div class="app-update-progress" role="progressbar" aria-label="دانلود نسخهٔ جدید"${ready ? ' aria-valuenow="100" aria-valuemin="0" aria-valuemax="100"' : ''}><span></span></div>` : ''}
-      ${error ? `<p class="app-update-error" role="alert">${error}</p>` : ''}
       <div class="app-update-actions">
         ${downloading ? '' : `<button class="nasr-button primary" type="button" data-update-action ${stage === 'installing' ? 'disabled' : ''}>${action}</button>`}
         ${continueLogin ? '<button class="nasr-button text" type="button" data-update-continue>ادامهٔ ورود</button>' : ''}
       </div>
+      ${status ? `<p class="app-update-status" role="status">${status}</p>` : ''}
+      ${downloading || ready ? `<div class="app-update-progress" role="progressbar" aria-label="دانلود نسخهٔ جدید"${ready ? ' aria-valuenow="100" aria-valuemin="0" aria-valuemax="100"' : ''}><span></span></div>` : ''}
+      ${error ? `<p class="app-update-error" role="alert">${error}</p>` : ''}
     </section>`;
     host.querySelector('[data-update-action]')?.addEventListener('click', ready ? install : download);
     host.querySelector('[data-update-continue]')?.addEventListener('click', () => {

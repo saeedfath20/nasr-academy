@@ -1,9 +1,9 @@
 {
-  "version": "1.6.11",
+  "version": "1.6.13",
   "files": {
-    "app-config.js": "3b8bf2a7e3462ebc725eac3cd9d4e16270b8eae7ea80338178e626e00c7e7272",
-    "app.css": "40a8613c3f00b5d92e441409576e665f5d096ba1b0f84134ccd4f61f9019ffff",
+    "app-config.js": "86735960979571d98580ed95439b0c82f1ba52db6dfdf2297b52f4271931d109",
+    "app.css": "22120d671a45300bdf65376a4b03c2041b0c5e6334dafeef13fec6e7bf380f12",
     "app-ui.js": "fb0b29fefe403e65200c54530c643577b9edbe60c143b99a7c3ace2a11e420a2",
-    "app-auth.js": "0d3490cd84ed7df1fe1564c9ae1cbd4eab980f5dcaad41c7f71ba4cd7127e13a"
+    "app-auth.js": "b17bef0e794baafc1bfc32e20ed857595ab7c02e0bea5fd2d2f7cadf6e88072b"
   }
 }

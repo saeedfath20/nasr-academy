@@ -21,6 +21,7 @@ if (Capacitor.isNativePlatform()) {
   const vaultError=()=>Object.assign(new Error('ذخیرهٔ ورود در این گوشی تأیید نشد. دوباره تلاش کنید.'),{code:'VAULT_VERIFY_FAILED'});
   window.NasrNative={
     ready,
+    isForeground:()=>foregroundActive,
     request:async(url,data,token,options={})=>{
       if(options.signal?.aborted)throw new DOMException('Cancelled','AbortError');
       const response=await CapacitorHttp.request({url,method:data===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Nasr '+token}:{})},...(data===undefined?{}:{data}),connectTimeout:8000,readTimeout:20000,disableRedirects:true,responseType:'json'});
@@ -65,6 +66,11 @@ if (Capacitor.isNativePlatform()) {
     foregroundRevision++;foregroundActive=state.isActive;
     if(state.isActive){for(const resolve of foregroundWaiters)resolve();foregroundWaiters.clear();}
     if(window.NasrAuthPromptActive)return;
+    if(window.NasrAppAuth?.setAppForeground(state.isActive)){
+      backgroundAt=0;
+      if(state.isActive)refresh();
+      return;
+    }
     if(!state.isActive){backgroundAt=Date.now();return;}
     if(backgroundAt && Date.now()-backgroundAt>60000 && window.NasrAppAuthenticated){location.reload();return;}
     backgroundAt=0;refresh();
@@ -74,6 +80,7 @@ if (Capacitor.isNativePlatform()) {
   if(foregroundActive){for(const resolve of foregroundWaiters)resolve();foregroundWaiters.clear();}
   await Browser.addListener('browserFinished',refresh);
   await App.addListener('backButton',async()=>{
+    if(window.NasrAppAuth?.isLocked()){await App.minimizeApp();return;}
     const dialog=document.querySelector('dialog[open]');if(dialog){dialog.close();return;}
     const drawer=document.querySelector('.nasr-sidebar.open');if(drawer){drawer.classList.remove('open');return;}
     if(location.hash && location.hash!=='#dashboard'){history.back();return;}await App.minimizeApp();
